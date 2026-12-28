@@ -1,0 +1,55 @@
+workflows:
+  alisalah-player-android:
+    name: AliSalah Player Android Build & Test
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      java: 21
+      vars:
+        GRADLE_VERSION: "9.3.1"
+        GRADLE_OPTS: "-Dorg.gradle.vfs.watch=false -Xmx3g"
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+        - $HOME/gradle-dist
+    scripts:
+      - name: Setup Gradle 9.3.1 & Android SDK
+        script: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_DIR" ] && [ -d "$HOME/Library/Android/sdk" ]; then
+            SDK_DIR="$HOME/Library/Android/sdk"
+          fi
+          echo "sdk.dir=$SDK_DIR" > local.properties
+
+          GRADLE_HOME="$HOME/gradle-dist/gradle-${GRADLE_VERSION}"
+          if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
+            mkdir -p "$HOME/gradle-dist"
+            ZIP_FILE="$HOME/gradle-dist/gradle-${GRADLE_VERSION}-bin.zip"
+            curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o "$ZIP_FILE"
+            unzip -q -o "$ZIP_FILE" -d "$HOME/gradle-dist"
+            rm -f "$ZIP_FILE"
+          fi
+
+      - name: Run Unit Tests
+        script: |
+          set -euo pipefail
+          "$HOME/gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle" :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build Release APK (arm64-v8a)
+        script: |
+          set -euo pipefail
+          GRADLE_BIN="$HOME/gradle-dist/gradle-${GRADLE_VERSION}/bin/gradle"
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$CM_BUILD_DIR/release.jks"
+            export KEYSTORE_PATH="$CM_BUILD_DIR/release.jks"
+          fi
+          "$GRADLE_BIN" :app:assembleRelease --no-daemon --stacktrace
+          APK_PATH="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          shasum -a 256 "$APK_PATH" > "${APK_PATH}.sha256"
+          cat "${APK_PATH}.sha256"
+    artifacts:
+      - app/build/outputs/apk/release/*.apk
+      - app/build/outputs/apk/release/*.sha256
+      - app/build/test-results/testDebugUnitTest/*.xml
