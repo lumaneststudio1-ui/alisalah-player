@@ -1,7 +1,7 @@
 workflows:
   alisalah-player-android:
     name: AliSalah Player Android Build & Test
-    instance_type: mac_mini_m2
+    instance_type: linux_x2
     max_build_duration: 25
     environment:
       java: 21
@@ -47,7 +47,7 @@ workflows:
           fi
           "$GRADLE_BIN" :app:assembleRelease --no-daemon --stacktrace
           APK_PATH="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
-          shasum -a 256 "$APK_PATH" > "${APK_PATH}.sha256"
+          (sha256sum "$APK_PATH" || shasum -a 256 "$APK_PATH") > "${APK_PATH}.sha256"
           cat "${APK_PATH}.sha256"
     artifacts:
       - app/build/outputs/apk/release/*.apk
