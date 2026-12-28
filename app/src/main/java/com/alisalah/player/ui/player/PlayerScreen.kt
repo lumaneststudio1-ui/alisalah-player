@@ -127,8 +127,8 @@ import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.media.MediaScanner
 import com.alisalah.player.media.TrackOption
 import com.alisalah.player.player.PlayerHolder
-import com.alisalah.player.ui.theme.AmberBoost
-import com.alisalah.player.ui.theme.CyanPrimary
+import com.alisalah.player.ui.theme.BrandPlatinum
+import com.alisalah.player.ui.theme.BrandWhite
 import com.alisalah.player.ui.util.FormatUtils
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -735,7 +735,7 @@ fun PlayerScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.FastForward, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.FastForward, contentDescription = null, tint = BrandWhite, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         "تسريع مؤقت ${FormatUtils.formatSpeed(settings.longPressSpeed)}",
@@ -763,20 +763,20 @@ fun PlayerScreen(
                 ) {
                     when (hudKind) {
                         "brightness" -> {
-                            Icon(Icons.Default.BrightnessHigh, contentDescription = null, tint = CyanPrimary, modifier = Modifier.size(28.dp))
+                            Icon(Icons.Default.BrightnessHigh, contentDescription = null, tint = BrandWhite, modifier = Modifier.size(28.dp))
                             Spacer(Modifier.height(6.dp))
                             Text(hudText.orEmpty(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             Spacer(Modifier.height(6.dp))
                             LinearProgressIndicator(
                                 progress = { hudProgress },
                                 modifier = Modifier.width(120.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
-                                color = CyanPrimary,
+                                color = BrandWhite,
                                 trackColor = Color.White.copy(alpha = 0.25f)
                             )
                         }
                         "volume" -> {
                             val boostActive = currentVolumePercent > 100
-                            val tint = if (boostActive) AmberBoost else CyanPrimary
+                            val tint = if (boostActive) BrandWhite else BrandPlatinum
                             Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
                             Spacer(Modifier.height(6.dp))
                             Text(hudText.orEmpty(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -811,13 +811,13 @@ fun PlayerScreen(
                 .padding(20.dp)
         ) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xEE111827)),
+                colors = CardDefaults.cardColors(containerColor = Color(0xEE111113)),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "الحلقة التالية خلال $autoNextCountdown ث...",
-                        color = CyanPrimary,
+                        color = BrandWhite,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(4.dp))
@@ -852,7 +852,7 @@ fun PlayerScreen(
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.72f))
             ) {
-                Icon(Icons.Default.Lock, contentDescription = "فتح القفل", tint = AmberBoost)
+                Icon(Icons.Default.Lock, contentDescription = "فتح القفل", tint = BrandWhite)
             }
         }
 
@@ -935,7 +935,7 @@ fun PlayerScreen(
                                 DecoderMode.PREFER_HW -> "HW"
                                 DecoderMode.PREFER_FFMPEG -> "SW"
                             },
-                            color = CyanPrimary,
+                            color = BrandWhite,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -988,7 +988,7 @@ fun PlayerScreen(
                 // Skip Intro floating chip
                 if (settings.skipIntroSeconds > 0 && currentPosMs < 300_000L && durationMs > 120_000L) {
                     Surface(
-                        color = CyanPrimary.copy(alpha = 0.92f),
+                        color = BrandWhite.copy(alpha = 0.94f),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -1050,7 +1050,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .size(66.dp)
                                 .clip(CircleShape)
-                                .background(CyanPrimary)
+                                .background(BrandWhite)
                         ) {
                             Icon(
                                 if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -1114,8 +1114,8 @@ fun PlayerScreen(
                                     isDraggingSeek = false
                                 },
                                 colors = SliderDefaults.colors(
-                                    thumbColor = CyanPrimary,
-                                    activeTrackColor = CyanPrimary,
+                                    thumbColor = BrandWhite,
+                                    activeTrackColor = BrandWhite,
                                     inactiveTrackColor = Color.White.copy(alpha = 0.28f)
                                 ),
                                 modifier = Modifier
@@ -1405,7 +1405,7 @@ private fun AudioEqSheetContent(
             Text("رفع الصوت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
                 "$currentVolumePercent%",
-                color = if (currentVolumePercent > 100) AmberBoost else CyanPrimary,
+                color = if (currentVolumePercent > 100) BrandWhite else BrandPlatinum,
                 fontWeight = FontWeight.Bold
             )
         }

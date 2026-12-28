@@ -122,9 +122,9 @@ fun SettingsScreen(
 
     val subtitleColors = listOf(
         0xFFFFFFFFL to Color(0xFFFFFFFF),
-        0xFFFFEB3BL to Color(0xFFFFEB3B),
-        0xFF22D3EEL to Color(0xFF22D3EE),
-        0xFF34D399L to Color(0xFF34D399)
+        0xFFD4D4D8L to Color(0xFFD4D4D8),
+        0xFFF3EFE0L to Color(0xFFF3EFE0),
+        0xFFF2D45CL to Color(0xFFF2D45C)
     )
 
     Scaffold(

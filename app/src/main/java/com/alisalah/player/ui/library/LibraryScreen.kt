@@ -87,8 +87,8 @@ import com.alisalah.player.media.FolderGroup
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.media.SeriesGroup
 import com.alisalah.player.media.ThumbnailCache
-import com.alisalah.player.ui.theme.CyanPrimary
-import com.alisalah.player.ui.theme.EmeraldSuccess
+import com.alisalah.player.ui.theme.BrandPlatinum
+import com.alisalah.player.ui.theme.BrandWhite
 import com.alisalah.player.ui.util.FormatUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -586,7 +586,7 @@ private fun ContinueWatchingCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .background(Color(0xFF0A0D12))
+                    .background(Color(0xFF0A0A0C))
             ) {
                 if (showThumbnail && !item.isAudio) {
                     MediaThumbnail(item.uri, false, Modifier.fillMaxSize())
@@ -594,7 +594,7 @@ private fun ContinueWatchingCard(
                     Icon(
                         Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = CyanPrimary.copy(alpha = 0.7f),
+                        tint = BrandWhite.copy(alpha = 0.7f),
                         modifier = Modifier
                             .size(36.dp)
                             .align(Alignment.Center)
@@ -624,7 +624,7 @@ private fun ContinueWatchingCard(
                         .fillMaxWidth()
                         .height(3.dp)
                         .align(Alignment.BottomCenter),
-                    color = CyanPrimary,
+                    color = BrandWhite,
                     trackColor = Color.White.copy(alpha = 0.25f)
                 )
             }
@@ -667,7 +667,7 @@ private fun SeriesCard(
                     .width(116.dp)
                     .aspectRatio(16f / 10f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF0A0D12))
+                    .background(Color(0xFF0A0A0C))
             ) {
                 if (showThumbnail) {
                     MediaThumbnail(series.previewUri, false, Modifier.fillMaxSize())
@@ -675,7 +675,7 @@ private fun SeriesCard(
                     Icon(
                         Icons.Default.VideoLibrary,
                         contentDescription = null,
-                        tint = CyanPrimary,
+                        tint = BrandWhite,
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
@@ -720,7 +720,7 @@ private fun SeriesCard(
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = if (progress >= 1f) EmeraldSuccess else CyanPrimary,
+                    color = if (progress >= 1f) BrandWhite else BrandPlatinum,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
             }
@@ -838,13 +838,13 @@ private fun MediaRowCard(
                     .width(if (item.isAudio) 56.dp else 112.dp)
                     .aspectRatio(if (item.isAudio) 1f else 16f / 9f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF0A0D12))
+                    .background(Color(0xFF0A0A0C))
             ) {
                 if (item.isAudio) {
                     Icon(
                         Icons.Default.AudioFile,
                         contentDescription = null,
-                        tint = CyanPrimary,
+                        tint = BrandWhite,
                         modifier = Modifier
                             .size(28.dp)
                             .align(Alignment.Center)
@@ -856,7 +856,7 @@ private fun MediaRowCard(
                         Icon(
                             Icons.Default.PlayArrow,
                             contentDescription = null,
-                            tint = CyanPrimary.copy(alpha = 0.7f),
+                            tint = BrandWhite.copy(alpha = 0.7f),
                             modifier = Modifier.align(Alignment.Center)
                         )
                     }
@@ -880,7 +880,7 @@ private fun MediaRowCard(
                                 .align(Alignment.TopStart)
                                 .padding(4.dp)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(CyanPrimary.copy(alpha = 0.85f))
+                                .background(BrandWhite.copy(alpha = 0.94f))
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -895,7 +895,7 @@ private fun MediaRowCard(
                         Icon(
                             Icons.Default.CheckCircle,
                             contentDescription = "مشاهَد",
-                            tint = EmeraldSuccess,
+                            tint = BrandWhite,
                             modifier = Modifier
                                 .size(18.dp)
                                 .align(Alignment.TopEnd)
@@ -909,7 +909,7 @@ private fun MediaRowCard(
                                 .fillMaxWidth()
                                 .height(3.dp)
                                 .align(Alignment.BottomCenter),
-                            color = CyanPrimary,
+                            color = BrandWhite,
                             trackColor = Color.White.copy(alpha = 0.2f)
                         )
                     }
@@ -934,7 +934,7 @@ private fun MediaRowCard(
                         Text(
                             item.episodeLabel!!,
                             style = MaterialTheme.typography.labelSmall,
-                            color = CyanPrimary,
+                            color = BrandWhite,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -991,11 +991,11 @@ private fun MediaThumbnail(uri: String, isAudio: Boolean, modifier: Modifier = M
             modifier = modifier
         )
     } else {
-        Box(modifier.background(Color(0xFF10151E)), contentAlignment = Alignment.Center) {
+        Box(modifier.background(Color(0xFF141417)), contentAlignment = Alignment.Center) {
             Icon(
                 Icons.Default.PlayArrow,
                 contentDescription = null,
-                tint = CyanPrimary.copy(alpha = 0.45f),
+                tint = BrandWhite.copy(alpha = 0.4f),
                 modifier = Modifier.size(28.dp)
             )
         }
