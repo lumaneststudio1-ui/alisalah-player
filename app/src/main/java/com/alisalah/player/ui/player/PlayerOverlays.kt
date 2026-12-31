@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -32,18 +34,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alisalah.player.player.SleepTimerMode
+import kotlin.math.abs
 import com.alisalah.player.player.SleepTimerState
 import com.alisalah.player.ui.theme.BrandWhite
 import com.alisalah.player.ui.theme.OneUiBlue
@@ -56,18 +64,131 @@ import com.alisalah.player.ui.util.FormatUtils
 internal fun PlayerToolButton(
     icon: ImageVector,
     label: String,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
     onClick: () -> Unit
 ) {
+    val tint = if (active) OneUiBlueDark else Color.White
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(vertical = 4.dp, horizontal = 2.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.height(1.dp))
-        Text(label, color = Color.White.copy(alpha = 0.88f), fontSize = 9.sp, maxLines = 1)
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (active) OneUiBlueDark.copy(alpha = 0.20f) else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            label,
+            color = if (active) OneUiBlueDark else Color.White.copy(alpha = 0.82f),
+            fontSize = 10.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+/** زر دائري زجاجي داكن لأزرار المشغّل العلوية. */
+@Composable
+internal fun PlayerGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 38.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.36f))
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/** شريط تقدّم One UI رفيع مع مقبض دائري أبيض. */
+@Composable
+internal fun OneUiPlayerSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    onSeekPreview: (Long) -> Unit,
+    onSeekCommit: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dragTargetMs by remember { mutableLongStateOf(0L) }
+    val fraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(30.dp)
+            .pointerInput(durationMs) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (durationMs <= 0L) return@awaitEachGesture
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    var target = ((down.position.x.coerceIn(0f, w) / w) * durationMs).toLong()
+                    dragTargetMs = target
+                    onSeekPreview(target)
+                    var dragging = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        if (!dragging && abs(change.position.x - down.position.x) > viewConfiguration.touchSlop) {
+                            dragging = true
+                        }
+                        if (dragging) {
+                            target = ((change.position.x.coerceIn(0f, w) / w) * durationMs).toLong()
+                            dragTargetMs = target
+                            onSeekPreview(target)
+                            change.consume()
+                        }
+                    }
+                    onSeekCommit(dragTargetMs)
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val thumb = 14.dp
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.26f))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(OneUiBlueDark)
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = (maxWidth - thumb) * fraction)
+                .size(thumb)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
     }
 }
 
@@ -124,71 +245,81 @@ internal fun GestureHud(
         modifier = modifier
     ) {
         Surface(
-            color = Color.Black.copy(alpha = 0.78f),
-            shape = RoundedCornerShape(22.dp)
+            color = Color(0xCC0A0A0A),
+            shape = RoundedCornerShape(24.dp)
         ) {
             when (hudKind) {
                 "seek" -> Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 26.dp, vertical = 13.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         hudText.orEmpty(),
                         color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 25.sp
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 27.sp
                     )
                     if (!hudSubText.isNullOrEmpty()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             hudSubText,
                             color = OneUiBlueDark,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 15.sp
                         )
                     }
                 }
                 "brightness", "volume" -> Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (hudKind == "brightness") {
-                            Icons.Default.BrightnessHigh
-                        } else {
-                            Icons.AutoMirrored.Filled.VolumeUp
-                        },
-                        contentDescription = null,
-                        tint = OneUiBlueDark,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (hudKind == "brightness") "السطوع" else "الصوت",
-                        color = Color.White,
-                        fontSize = 15.sp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        hudText.orEmpty(),
-                        color = OneUiBlueDark,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(OneUiBlueDark.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (hudKind == "brightness") {
+                                Icons.Default.BrightnessHigh
+                            } else {
+                                Icons.AutoMirrored.Filled.VolumeUp
+                            },
+                            contentDescription = null,
+                            tint = OneUiBlueDark,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(11.dp))
+                    Column {
+                        Text(
+                            if (hudKind == "brightness") "السطوع" else "الصوت",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            hudText.orEmpty(),
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 21.sp
+                        )
+                    }
                 }
                 else -> Text(
                     hudText.orEmpty(),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
                 )
             }
         }
     }
 }
 
-/** شريط جانبي عمودي (نمط XPlayer): الصوت يسار الشاشة، السطوع يمينها. */
+/** شريط جانبي عمودي (نمط XPlayer): السطوع يسار الشاشة، والصوت يمينها. */
 @Composable
 internal fun GestureSideIndicator(
     visible: Boolean,
@@ -204,15 +335,15 @@ internal fun GestureSideIndicator(
     ) {
         Column(
             modifier = Modifier
-                .width(30.dp)
-                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+                .width(28.dp)
+                .background(Color.Black.copy(alpha = 0.64f), RoundedCornerShape(50))
                 .padding(vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .width(5.dp)
-                    .height(106.dp)
+                    .width(4.dp)
+                    .height(100.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.25f))
             ) {

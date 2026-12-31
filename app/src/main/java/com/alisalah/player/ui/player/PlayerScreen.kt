@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,8 +58,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -115,6 +115,7 @@ import com.alisalah.player.player.SleepTimer
 import com.alisalah.player.player.SleepTimerMode
 import com.alisalah.player.ui.theme.BrandWhite
 import com.alisalah.player.ui.theme.OneUiBlue
+import com.alisalah.player.ui.theme.OneUiBlueDark
 import com.alisalah.player.ui.util.FormatUtils
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -189,6 +190,7 @@ fun PlayerScreen(
     var seekFrame by remember { mutableStateOf<ImageBitmap?>(null) }
     var seekFramePos by remember { mutableLongStateOf(-1L) }
     var autoNextCountdown by remember { mutableIntStateOf(0) }
+    var skipIntroDismissed by remember(currentItem?.uri) { mutableStateOf(false) }
 
     fun saveCurrentPosition(markWatchedIfNearEnd: Boolean = true) {
         val item = currentItem ?: return
@@ -463,6 +465,10 @@ fun PlayerScreen(
         SleepTimerMode.END_OF_ITEM -> "نهاية"
         SleepTimerMode.OFF -> "النوم"
     }
+    val showSkipIntro = settings.skipIntroSeconds > 0 && !skipIntroDismissed &&
+        currentPosMs < 300_000L && durationMs > 120_000L
+    // أثناء أي إيماءة أو رسالة HUD نخفي طبقة الأزرار كاملة حتى لا تتراكب العناصر
+    val isGestureFeedback = hudText != null || isTempSpeedActive || isGestureSeeking
 
     Box(
         modifier = Modifier
@@ -677,13 +683,14 @@ fun PlayerScreen(
             }
         }
 
-        // Long-press 2x speed pill
+        // Long-press speed pill
         TempSpeedPill(
             visible = isTempSpeedActive && !isInPipMode,
             speed = settings.longPressSpeed,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 22.dp)
+                .statusBarsPadding()
+                .padding(top = 64.dp)
         )
 
         // Center HUD for Gestures (XPlayer style)
@@ -695,27 +702,20 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.Center)
         )
 
-        // XPlayer-style side indicator: volume on left, brightness on right
+        // XPlayer-style side indicator: brightness on the physical left, volume on the physical right
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            GestureSideIndicator(
-                visible = (hudKind == "brightness" || hudKind == "volume") && hudText != null && !isInPipMode,
-                kind = hudKind,
-                progress = hudProgress,
-                modifier = Modifier
-                    .align(if (hudKind == "brightness") Alignment.CenterEnd else Alignment.CenterStart)
-                    .padding(horizontal = 10.dp)
-            )
-        }
-
-        // Active sleep timer chip
-        if (sleepState.isActive && !isInPipMode) {
-            SleepTimerChip(
-                state = sleepState,
-                onClick = { activeSheet = PlayerSheet.SLEEP },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 46.dp)
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                GestureSideIndicator(
+                    visible = (hudKind == "brightness" || hudKind == "volume") && hudText != null && !isInPipMode,
+                    kind = hudKind,
+                    progress = hudProgress,
+                    modifier = Modifier
+                        .align(
+                            if (hudKind == "brightness") Alignment.CenterStart else Alignment.CenterEnd
+                        )
+                        .padding(horizontal = 8.dp)
+                )
+            }
         }
 
         // Auto-next episode countdown card
@@ -727,7 +727,8 @@ fun PlayerScreen(
             onCancel = { autoNextCountdown = 0 },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(14.dp)
+                .navigationBarsPadding()
+                .padding(end = 14.dp, bottom = 128.dp)
         )
 
         // Locked Screen Unlock Button
@@ -742,7 +743,7 @@ fun PlayerScreen(
 
         // Controls Overlay
         AnimatedVisibility(
-            visible = controlsVisible && !isLocked && !isInPipMode,
+            visible = controlsVisible && !isLocked && !isInPipMode && !isGestureFeedback,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
@@ -766,23 +767,20 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .statusBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = {
-                            saveCurrentPosition()
-                            onBack()
-                        },
-                        modifier = Modifier.size(40.dp)
+                    PlayerGlassIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "رجوع",
+                        size = 38.dp,
+                        iconSize = 20.dp
                     ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "رجوع",
-                            tint = Color.White,
-                            modifier = Modifier.size(21.dp)
-                        )
+                        saveCurrentPosition()
+                        onBack()
                     }
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = currentItem?.titleWithoutExt ?: "مشغّل الفيديو",
@@ -805,22 +803,22 @@ fun PlayerScreen(
                         }
                     }
 
+                    Spacer(Modifier.width(6.dp))
+
                     // Decoder quick toggle chip (HW / AUTO / FF)
                     Surface(
-                        color = Color.Black.copy(alpha = 0.42f),
+                        color = Color.Black.copy(alpha = 0.40f),
                         shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .clickable {
-                                val next = when (settings.decoderMode) {
-                                    DecoderMode.AUTO -> DecoderMode.PREFER_FFMPEG
-                                    DecoderMode.PREFER_FFMPEG -> DecoderMode.PREFER_HW
-                                    DecoderMode.PREFER_HW -> DecoderMode.AUTO
-                                }
-                                onUpdateSettings { it.copy(decoderMode = next) }
-                                hudKind = "tap"
-                                hudText = "المحرّك: ${next.labelAr}"
+                        modifier = Modifier.clickable {
+                            val next = when (settings.decoderMode) {
+                                DecoderMode.AUTO -> DecoderMode.PREFER_FFMPEG
+                                DecoderMode.PREFER_FFMPEG -> DecoderMode.PREFER_HW
+                                DecoderMode.PREFER_HW -> DecoderMode.AUTO
                             }
-                            .padding(horizontal = 3.dp)
+                            onUpdateSettings { it.copy(decoderMode = next) }
+                            hudKind = "tap"
+                            hudText = "المحرّك: ${next.labelAr}"
+                        }
                     ) {
                         Text(
                             text = when (settings.decoderMode) {
@@ -831,95 +829,88 @@ fun PlayerScreen(
                             color = BrandWhite,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         )
                     }
+                    Spacer(Modifier.width(6.dp))
+                    PlayerGlassIconButton(
+                        icon = Icons.Default.Headphones,
+                        contentDescription = "تشغيل بالخلفية",
+                        size = 36.dp,
+                        iconSize = 19.dp
+                    ) { onEnterBackgroundAudio() }
+                    Spacer(Modifier.width(6.dp))
+                    PlayerGlassIconButton(
+                        icon = Icons.Default.PictureInPictureAlt,
+                        contentDescription = "صورة داخل صورة",
+                        size = 36.dp,
+                        iconSize = 19.dp
+                    ) { onEnterPip() }
+                    Spacer(Modifier.width(6.dp))
+                    PlayerGlassIconButton(
+                        icon = Icons.Default.Info,
+                        contentDescription = "معلومات الملف",
+                        size = 36.dp,
+                        iconSize = 19.dp
+                    ) { activeSheet = PlayerSheet.INFO }
+                }
 
-                    IconButton(onClick = onEnterBackgroundAudio, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Default.Headphones,
-                            contentDescription = "تشغيل بالخلفية",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                // Chips row under the top bar: skip intro + sleep timer (never overlap the controls)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 62.dp, start = 12.dp, end = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showSkipIntro) {
+                        SkipIntroChip(
+                            seconds = settings.skipIntroSeconds,
+                            onClick = {
+                                skipIntroDismissed = true
+                                val target = (player.currentPosition + settings.skipIntroSeconds * 1000L)
+                                    .coerceAtMost(durationMs.coerceAtLeast(0L))
+                                player.seekTo(target)
+                                hudKind = "tap"
+                                hudText = "تم تخطي ${settings.skipIntroSeconds}ث"
+                            }
                         )
                     }
-                    IconButton(onClick = onEnterPip, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Default.PictureInPictureAlt,
-                            contentDescription = "صورة داخل صورة",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = { activeSheet = PlayerSheet.INFO }, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = "معلومات الملف",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                    if (sleepState.isActive) {
+                        SleepTimerChip(
+                            state = sleepState,
+                            onClick = { activeSheet = PlayerSheet.SLEEP }
                         )
                     }
                 }
 
-                // Side Floating Lock & Rotate Buttons (compact)
+                // Side Floating Lock & Rotate Buttons (One UI glass)
                 Column(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(start = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        onClick = { isLocked = true },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.48f))
+                    PlayerGlassIconButton(
+                        icon = Icons.Default.LockOpen,
+                        contentDescription = "قفل اللمس",
+                        size = 40.dp,
+                        iconSize = 18.dp
+                    ) { isLocked = true }
+                    PlayerGlassIconButton(
+                        icon = Icons.Default.ScreenRotation,
+                        contentDescription = "تدوير الشاشة",
+                        size = 40.dp,
+                        iconSize = 18.dp
                     ) {
-                        Icon(
-                            Icons.Default.LockOpen,
-                            contentDescription = "قفل اللمس",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        val current = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        userOrientationOverride = if (current == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE || current == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
+                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }
                     }
-                    IconButton(
-                        onClick = {
-                            val current = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                            userOrientationOverride = if (current == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE || current == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            }
-                        },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.48f))
-                    ) {
-                        Icon(
-                            Icons.Default.ScreenRotation,
-                            contentDescription = "تدوير الشاشة",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                // Skip Intro floating chip
-                if (settings.skipIntroSeconds > 0 && currentPosMs < 300_000L && durationMs > 120_000L) {
-                    SkipIntroChip(
-                        seconds = settings.skipIntroSeconds,
-                        onClick = {
-                            val target = (player.currentPosition + settings.skipIntroSeconds * 1000L)
-                                .coerceAtMost(durationMs)
-                            player.seekTo(target)
-                            hudKind = "tap"
-                            hudText = "تم تخطي ${settings.skipIntroSeconds}ث"
-                        },
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 10.dp)
-                    )
                 }
 
                 // Center Playback Controls (compact)
@@ -998,77 +989,92 @@ fun PlayerScreen(
                     }
                 }
 
-                // Bottom Bar (Seekbar + Quick Tools)
+                // Bottom Bar (One UI slim seekbar + quick tools)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 FormatUtils.formatDuration(if (isDraggingSeek) seekPreviewMs else currentPosMs),
                                 color = Color.White,
-                                fontSize = 10.sp
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
                             )
-                            Slider(
-                                value = if (durationMs > 0L) {
-                                    ((if (isDraggingSeek) seekPreviewMs else currentPosMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                                } else 0f,
-                                onValueChange = { frac ->
-                                    // سحب شريط التقديم: الفيديو يستمر بالتشغيل، والتقديم يتم عند الإفلات فقط
+                            OneUiPlayerSeekBar(
+                                positionMs = if (isDraggingSeek) seekPreviewMs else currentPosMs,
+                                durationMs = durationMs,
+                                onSeekPreview = { ms ->
                                     isDraggingSeek = true
-                                    seekPreviewMs = SeekMath.sliderTarget(frac, durationMs)
+                                    seekPreviewMs = ms
                                 },
-                                onValueChangeFinished = {
-                                    val target = seekPreviewMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
-                                    player.seekTo(target)
-                                    currentPosMs = target
+                                onSeekCommit = { target ->
+                                    val safeTarget = target.coerceIn(0L, durationMs.coerceAtLeast(0L))
+                                    player.seekTo(safeTarget)
+                                    currentPosMs = safeTarget
                                     isDraggingSeek = false
                                 },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = BrandWhite,
-                                    activeTrackColor = BrandWhite,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-                                ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = 4.dp)
+                                    .padding(horizontal = 8.dp)
                             )
                             Text(
                                 FormatUtils.formatDuration(durationMs),
                                 color = Color.White,
-                                fontSize = 10.sp
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
 
+                    Spacer(Modifier.height(2.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PlayerToolButton(Icons.Default.Speed, FormatUtils.formatSpeed(playbackSpeed)) {
-                            activeSheet = PlayerSheet.SPEED
-                        }
-                        PlayerToolButton(Icons.Default.Audiotrack, "المسارات") {
+                        PlayerToolButton(
+                            icon = Icons.Default.Speed,
+                            label = FormatUtils.formatSpeed(playbackSpeed),
+                            modifier = Modifier.weight(1f),
+                            active = abs(playbackSpeed - 1f) > 0.01f
+                        ) { activeSheet = PlayerSheet.SPEED }
+                        PlayerToolButton(
+                            icon = Icons.Default.Audiotrack,
+                            label = "المسارات",
+                            modifier = Modifier.weight(1f)
+                        ) {
                             applyAudioTracks(player.currentTracks)
                             activeSheet = PlayerSheet.TRACKS
                         }
-                        PlayerToolButton(Icons.Default.Bedtime, sleepLabel) {
-                            activeSheet = PlayerSheet.SLEEP
-                        }
                         PlayerToolButton(
-                            Icons.Default.GraphicEq,
-                            if (currentVolumePercent > 100) "$currentVolumePercent%" else "الصوت"
+                            icon = Icons.Default.Bedtime,
+                            label = sleepLabel,
+                            modifier = Modifier.weight(1f),
+                            active = sleepState.isActive
+                        ) { activeSheet = PlayerSheet.SLEEP }
+                        PlayerToolButton(
+                            icon = Icons.Default.GraphicEq,
+                            label = if (currentVolumePercent > 100) "$currentVolumePercent%" else "الصوت",
+                            modifier = Modifier.weight(1f),
+                            active = currentVolumePercent > 100 || settings.eqEnabled
+                        ) { activeSheet = PlayerSheet.AUDIO_EQ }
+                        PlayerToolButton(
+                            icon = Icons.Default.AspectRatio,
+                            label = resizeMode.labelAr,
+                            modifier = Modifier.weight(1f),
+                            active = resizeMode != ResizeModeSetting.FIT
                         ) {
-                            activeSheet = PlayerSheet.AUDIO_EQ
-                        }
-                        PlayerToolButton(Icons.Default.AspectRatio, resizeMode.labelAr) {
                             resizeMode = when (resizeMode) {
                                 ResizeModeSetting.FIT -> ResizeModeSetting.FILL
                                 ResizeModeSetting.FILL -> ResizeModeSetting.ZOOM
@@ -1077,7 +1083,11 @@ fun PlayerScreen(
                             hudKind = "tap"
                             hudText = resizeMode.labelAr
                         }
-                        PlayerToolButton(Icons.Default.Settings, "إعدادات") {
+                        PlayerToolButton(
+                            icon = Icons.Default.Settings,
+                            label = "إعدادات",
+                            modifier = Modifier.weight(1f)
+                        ) {
                             saveCurrentPosition()
                             onOpenSettings()
                         }
@@ -1096,6 +1106,7 @@ fun PlayerScreen(
                 frame = seekFrame,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .padding(bottom = 14.dp)
             )
         }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.alisalah.player"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.0.0"
+        versionCode = 6
+        versionName = "2.0.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
