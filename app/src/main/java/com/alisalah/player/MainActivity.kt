@@ -185,7 +185,12 @@ class MainActivity : ComponentActivity() {
                         val ok = RootShell.deleteFile(localPath)
                         if (ok) {
                             runCatching {
-                                MediaScannerConnection.scanFile(this@MainActivity, arrayOf(localPath), null)
+                                MediaScannerConnection.scanFile(
+                                    this@MainActivity,
+                                    arrayOf(localPath),
+                                    null,
+                                    null
+                                )
                             }
                             if (!item.isRootFile) {
                                 runCatching { contentResolver.delete(Uri.parse(item.uri), null, null) }

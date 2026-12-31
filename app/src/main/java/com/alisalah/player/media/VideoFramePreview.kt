@@ -18,7 +18,7 @@ object VideoFramePreview {
 
     suspend fun frame(context: Context, uriString: String, timeMs: Long): ImageBitmap? =
         withContext(Dispatchers.IO) {
-            val bitmap: Bitmap? = runCatching {
+            val bitmap = runCatching {
                 val retriever = MediaMetadataRetriever()
                 try {
                     val uri = Uri.parse(uriString)
