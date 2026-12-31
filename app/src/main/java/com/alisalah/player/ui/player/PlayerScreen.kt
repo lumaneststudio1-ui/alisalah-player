@@ -114,6 +114,7 @@ import com.alisalah.player.player.SeekMath
 import com.alisalah.player.player.SleepTimer
 import com.alisalah.player.player.SleepTimerMode
 import com.alisalah.player.ui.theme.BrandWhite
+import com.alisalah.player.ui.theme.OneUiBlue
 import com.alisalah.player.ui.util.FormatUtils
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -806,8 +807,8 @@ fun PlayerScreen(
 
                     // Decoder quick toggle chip (HW / AUTO / FF)
                     Surface(
-                        color = Color.White.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(7.dp),
+                        color = Color.Black.copy(alpha = 0.42f),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .clickable {
                                 val next = when (settings.decoderMode) {
@@ -957,15 +958,15 @@ fun PlayerScreen(
                         IconButton(
                             onClick = { if (player.isPlaying) player.pause() else player.play() },
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(58.dp)
                                 .clip(CircleShape)
-                                .background(BrandWhite)
+                                .background(OneUiBlue)
                         ) {
                             Icon(
                                 if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = "تشغيل/إيقاف",
-                                tint = Color.Black,
-                                modifier = Modifier.size(30.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp)
                             )
                         }
                         IconButton(
@@ -1104,7 +1105,9 @@ fun PlayerScreen(
     if (activeSheet != PlayerSheet.NONE) {
         ModalBottomSheet(
             onDismissRequest = { activeSheet = PlayerSheet.NONE },
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+            scrimColor = Color.Black.copy(alpha = 0.45f)
         ) {
             when (activeSheet) {
                 PlayerSheet.TRACKS -> AudioTracksSheetContent(

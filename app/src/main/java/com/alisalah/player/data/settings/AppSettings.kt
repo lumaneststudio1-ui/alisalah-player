@@ -45,6 +45,12 @@ enum class LibraryTab(val labelAr: String) {
     AUDIO("الصوتيات")
 }
 
+enum class ThemeMode(val labelAr: String) {
+    LIGHT("فاتح"),
+    DARK("داكن"),
+    SYSTEM("حسب النظام")
+}
+
 data class AppSettings(
     // Playback
     val autoResume: Boolean = true,
@@ -92,6 +98,7 @@ data class AppSettings(
     val rootEnabled: Boolean = false,
 
     // Appearance
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val amoledDark: Boolean = true,
     val showThumbnails: Boolean = true,
     val showWatchedBadge: Boolean = true,
@@ -139,6 +146,7 @@ data class AppSettings(
         obj.put("defaultTab", defaultTab.name)
         obj.put("rootEnabled", rootEnabled)
 
+        obj.put("themeMode", themeMode.name)
         obj.put("amoledDark", amoledDark)
         obj.put("showThumbnails", showThumbnails)
         obj.put("showWatchedBadge", showWatchedBadge)
@@ -213,6 +221,7 @@ data class AppSettings(
                 defaultTab = enumOrDefault(obj.optString("defaultTab"), LibraryTab.SERIES),
                 rootEnabled = obj.optBoolean("rootEnabled", false),
 
+                themeMode = enumOrDefault(obj.optString("themeMode"), ThemeMode.LIGHT),
                 amoledDark = obj.optBoolean("amoledDark", true),
                 showThumbnails = obj.optBoolean("showThumbnails", true),
                 showWatchedBadge = obj.optBoolean("showWatchedBadge", true),

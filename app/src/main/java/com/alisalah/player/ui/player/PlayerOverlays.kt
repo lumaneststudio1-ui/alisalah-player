@@ -6,14 +6,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -28,12 +26,9 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +46,10 @@ import androidx.compose.ui.unit.sp
 import com.alisalah.player.player.SleepTimerMode
 import com.alisalah.player.player.SleepTimerState
 import com.alisalah.player.ui.theme.BrandWhite
+import com.alisalah.player.ui.theme.OneUiBlue
+import com.alisalah.player.ui.theme.OneUiBlueDark
+import com.alisalah.player.ui.theme.OneUiCard
+import com.alisalah.player.ui.theme.OneUiPillButton
 import com.alisalah.player.ui.util.FormatUtils
 
 @Composable
@@ -62,11 +61,11 @@ internal fun PlayerToolButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
         Spacer(Modifier.height(1.dp))
         Text(label, color = Color.White.copy(alpha = 0.88f), fontSize = 9.sp, maxLines = 1)
     }
@@ -86,19 +85,19 @@ internal fun TempSpeedPill(
     ) {
         Surface(
             color = Color.Black.copy(alpha = 0.78f),
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(50)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     Icons.Default.FastForward,
                     contentDescription = null,
-                    tint = BrandWhite,
-                    modifier = Modifier.size(14.dp)
+                    tint = OneUiBlueDark,
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
                     "تسريع مؤقت ${FormatUtils.formatSpeed(speed)}",
                     color = Color.White,
@@ -126,11 +125,11 @@ internal fun GestureHud(
     ) {
         Surface(
             color = Color.Black.copy(alpha = 0.78f),
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(22.dp)
         ) {
             when (hudKind) {
                 "seek" -> Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -143,14 +142,14 @@ internal fun GestureHud(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             hudSubText,
-                            color = BrandWhite,
-                            fontWeight = FontWeight.Medium,
+                            color = OneUiBlueDark,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
                         )
                     }
                 }
                 "brightness", "volume" -> Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -160,8 +159,8 @@ internal fun GestureHud(
                             Icons.AutoMirrored.Filled.VolumeUp
                         },
                         contentDescription = null,
-                        tint = BrandWhite,
-                        modifier = Modifier.size(18.dp)
+                        tint = OneUiBlueDark,
+                        modifier = Modifier.size(19.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -172,7 +171,7 @@ internal fun GestureHud(
                     Spacer(Modifier.width(10.dp))
                     Text(
                         hudText.orEmpty(),
-                        color = BrandWhite,
+                        color = OneUiBlueDark,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     )
@@ -182,7 +181,7 @@ internal fun GestureHud(
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
                 )
             }
         }
@@ -206,7 +205,7 @@ internal fun GestureSideIndicator(
         Column(
             modifier = Modifier
                 .width(30.dp)
-                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(15.dp))
+                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
                 .padding(vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -214,7 +213,7 @@ internal fun GestureSideIndicator(
                 modifier = Modifier
                     .width(5.dp)
                     .height(106.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.25f))
             ) {
                 Box(
@@ -222,7 +221,7 @@ internal fun GestureSideIndicator(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .fillMaxHeight(progress.coerceIn(0f, 1f))
-                        .background(BrandWhite)
+                        .background(OneUiBlueDark)
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -275,7 +274,7 @@ internal fun GestureSeekPreview(
                         .offset(x = (trackWidth - bubbleWidth) * fraction)
                         .width(bubbleWidth)
                         .padding(bottom = 8.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black.copy(alpha = 0.85f))
                         .padding(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -288,7 +287,7 @@ internal fun GestureSeekPreview(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(82.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(10.dp))
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -300,7 +299,7 @@ internal fun GestureSeekPreview(
                     )
                     Text(
                         FormatUtils.formatSignedDuration(deltaMs),
-                        color = BrandWhite,
+                        color = OneUiBlueDark,
                         fontSize = 11.sp
                     )
                 }
@@ -314,7 +313,7 @@ internal fun GestureSeekPreview(
                             .align(Alignment.CenterStart)
                             .fillMaxWidth()
                             .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(RoundedCornerShape(50))
                             .background(Color.White.copy(alpha = 0.3f))
                     )
                     Box(
@@ -322,8 +321,8 @@ internal fun GestureSeekPreview(
                             .align(Alignment.CenterStart)
                             .fillMaxWidth(fraction)
                             .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(BrandWhite)
+                            .clip(RoundedCornerShape(50))
+                            .background(OneUiBlueDark)
                     )
                     Box(
                         modifier = Modifier
@@ -331,7 +330,7 @@ internal fun GestureSeekPreview(
                             .offset(x = (trackWidth - thumbSize) * fraction)
                             .size(thumbSize)
                             .clip(CircleShape)
-                            .background(BrandWhite)
+                            .background(Color.White)
                     )
                 }
             }
@@ -354,41 +353,37 @@ internal fun AutoNextCard(
         exit = fadeOut(),
         modifier = modifier
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xEE111113)),
-            shape = RoundedCornerShape(14.dp)
+        OneUiCard(
+            modifier = Modifier.width(268.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    "الحلقة التالية خلال $seconds ث...",
-                    color = BrandWhite,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+            Text(
+                "الحلقة التالية خلال $seconds ث...",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                nextTitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                OneUiPillButton(
+                    text = "تشغيل الآن",
+                    onClick = onPlayNow,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    nextTitle,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(180.dp)
+                OneUiPillButton(
+                    text = "إلغاء",
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f),
+                    filled = false
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(
-                        onClick = onPlayNow,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text("تشغيل الآن", fontSize = 11.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onCancel,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text("إلغاء", color = Color.White, fontSize = 11.sp)
-                    }
-                }
             }
         }
     }
@@ -401,26 +396,26 @@ internal fun SkipIntroChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = BrandWhite.copy(alpha = 0.94f),
-        shape = RoundedCornerShape(16.dp),
+        color = OneUiBlue,
+        shape = RoundedCornerShape(50),
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 "تخطي المقدمة +${seconds}ث",
-                color = Color.Black,
+                color = Color.White,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp
+                fontSize = 12.sp
             )
-            Spacer(Modifier.width(3.dp))
+            Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.Default.FastForward,
                 contentDescription = null,
-                tint = Color.Black,
-                modifier = Modifier.size(13.dp)
+                tint = Color.White,
+                modifier = Modifier.size(14.dp)
             )
         }
     }
@@ -460,17 +455,17 @@ internal fun SleepTimerChip(
     }
     Surface(
         color = Color.Black.copy(alpha = 0.68f),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(50),
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 Icons.Default.Bedtime,
                 contentDescription = null,
-                tint = BrandWhite,
+                tint = OneUiBlueDark,
                 modifier = Modifier.size(13.dp)
             )
             Spacer(Modifier.width(4.dp))

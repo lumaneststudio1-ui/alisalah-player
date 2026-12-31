@@ -24,9 +24,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.player.PlaybackService
@@ -47,6 +50,7 @@ import com.alisalah.player.ui.library.LibraryViewModel
 import com.alisalah.player.ui.player.PlayerScreen
 import com.alisalah.player.ui.settings.SettingsScreen
 import com.alisalah.player.ui.theme.AliSalahPlayerTheme
+import com.alisalah.player.ui.theme.isOneUiDark
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -73,6 +77,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by app.settings.settings.collectAsState()
+            val darkTheme = isOneUiDark(settings.themeMode, isSystemInDarkTheme())
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
             val libraryState by libraryViewModel.uiState.collectAsState()
             val backgroundMode by PlayerHolder.isBackgroundMode.collectAsState()
             val currentPlaylist by PlayerHolder.playlist.collectAsState()
@@ -284,7 +295,7 @@ class MainActivity : ComponentActivity() {
             } else null
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                AliSalahPlayerTheme(amoledDark = settings.amoledDark) {
+                AliSalahPlayerTheme(themeMode = settings.themeMode) {
                     when (currentRoute) {
                         AppRoute.LIBRARY -> LibraryScreen(
                             state = libraryState,

@@ -1,11 +1,9 @@
 package com.alisalah.player.ui.library
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +14,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,10 +25,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -37,36 +39,28 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,9 +73,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,11 +88,14 @@ import com.alisalah.player.media.FolderGroup
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.media.SeriesGroup
 import com.alisalah.player.media.ThumbnailCache
-import com.alisalah.player.ui.theme.BrandPlatinum
 import com.alisalah.player.ui.theme.BrandWhite
+import com.alisalah.player.ui.theme.OneUiBlueDark
+import com.alisalah.player.ui.theme.OneUiCard
+import com.alisalah.player.ui.theme.OneUiCircularIconButton
+import com.alisalah.player.ui.theme.OneUiIconBadge
+import com.alisalah.player.ui.theme.OneUiPillButton
 import com.alisalah.player.ui.util.FormatUtils
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -134,213 +133,78 @@ fun LibraryScreen(
         state.activeFolder != null -> state.activeFolder.folderName
         else -> "مشغّلي"
     }
+    val topSubtitle = when {
+        state.activeSeries != null -> "${state.activeSeries.episodes.size} حلقة • تمت مشاهدة ${state.activeSeries.watchedCount}"
+        state.activeFolder != null -> "${state.activeFolder.items.size} ملف • ${FormatUtils.formatDuration(state.activeFolder.totalDurationMs)}"
+        else -> null
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                ),
-                navigationIcon = {
-                    if (inDetail) {
-                        IconButton(onClick = onNavigateUp) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
-                        }
-                    }
+            LibraryTopBar(
+                title = topTitle,
+                subtitle = topSubtitle,
+                inDetail = inDetail,
+                searchExpanded = searchExpanded,
+                searchQuery = state.searchQuery,
+                onSearchChange = onSearchChange,
+                onToggleSearch = {
+                    if (searchExpanded) onSearchChange("")
+                    searchExpanded = !searchExpanded
                 },
-                title = {
-                    if (searchExpanded && !inDetail) {
-                        OutlinedTextField(
-                            value = state.searchQuery,
-                            onValueChange = onSearchChange,
-                            placeholder = { Text("ابحث في الفيديوهات والمسلسلات...") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        Column {
-                            Text(
-                                text = topTitle,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (state.activeSeries != null) {
-                                Text(
-                                    text = "${state.activeSeries.episodes.size} حلقة • تمت مشاهدة ${state.activeSeries.watchedCount}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else if (state.activeFolder != null) {
-                                Text(
-                                    text = "${state.activeFolder.items.size} ملف • ${FormatUtils.formatDuration(state.activeFolder.totalDurationMs)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                },
-                actions = {
-                    if (!inDetail) {
-                        IconButton(onClick = {
-                            if (searchExpanded) {
-                                onSearchChange("")
-                            }
-                            searchExpanded = !searchExpanded
-                        }) {
-                            Icon(
-                                if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
-                                contentDescription = "بحث"
-                            )
-                        }
-                    }
-                    Box {
-                        IconButton(onClick = { sortMenuExpanded = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "فرز")
-                        }
-                        DropdownMenu(
-                            expanded = sortMenuExpanded,
-                            onDismissRequest = { sortMenuExpanded = false }
-                        ) {
-                            SortField.entries.forEach { field ->
-                                DropdownMenuItem(
-                                    text = {
-                                        val marker = if (state.sortField == field) {
-                                            if (state.sortAscending) " ↑" else " ↓"
-                                        } else ""
-                                        Text("${field.labelAr}$marker")
-                                    },
-                                    onClick = {
-                                        val asc = if (state.sortField == field) !state.sortAscending else true
-                                        onUpdateSort(field, asc)
-                                        sortMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    if (!inDetail) {
-                        IconButton(onClick = onRefresh) {
-                            Icon(Icons.Default.Refresh, contentDescription = "تحديث")
-                        }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = "الإعدادات")
-                        }
-                    }
-                }
+                onNavigateUp = onNavigateUp,
+                sortMenuExpanded = sortMenuExpanded,
+                onSortMenuChange = { sortMenuExpanded = it },
+                sortField = state.sortField,
+                sortAscending = state.sortAscending,
+                onUpdateSort = onUpdateSort,
+                onRefresh = onRefresh,
+                onOpenSettings = onOpenSettings
             )
         },
         floatingActionButton = {
             if (hasPermission && !inDetail) {
                 FloatingActionButton(
                     onClick = onOpenExternalFile,
+                    shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(4.dp)
                 ) {
                     Icon(Icons.Default.FolderOpen, contentDescription = "فتح ملف")
                 }
             }
         },
         bottomBar = {
-            if (!nowPlayingTitle.isNullOrBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onResumeNowPlaying() }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "قيد التشغيل في الخلفية",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                nowPlayingTitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            "فتح",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                    }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (inDetail) Modifier.navigationBarsPadding() else Modifier)
+            ) {
+                if (!nowPlayingTitle.isNullOrBlank()) {
+                    NowPlayingBar(
+                        title = nowPlayingTitle,
+                        onClick = onResumeNowPlaying
+                    )
+                }
+                if (!inDetail) {
+                    OneUiBottomBar(
+                        selectedTab = state.selectedTab,
+                        onSelectTab = onSelectTab
+                    )
                 }
             }
         }
     ) { padding ->
         if (!hasPermission) {
-            Box(
+            PermissionGate(
+                onRequestPermission = onRequestPermission,
+                onOpenExternalFile = onOpenExternalFile,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Default.VideoLibrary,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(72.dp)
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "السماح بالوصول إلى الفيديوهات والصوتيات",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "يحتاج المشغّل إذن قراءة ملفات الوسائط المحلية لعرض المسلسلات والمجلدات وتشغيلها فوراً بدون إنترنت.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    Button(onClick = onRequestPermission) {
-                        Text("منح الإذن")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = onOpenExternalFile,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
-                        Text("أو فتح ملف مباشرة")
-                    }
-                }
-            }
+            )
             return@Scaffold
         }
 
@@ -349,28 +213,6 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (!inDetail) {
-                TabRow(
-                    selectedTabIndex = LibraryTab.entries.indexOf(state.selectedTab),
-                    containerColor = MaterialTheme.colorScheme.background,
-                    contentColor = MaterialTheme.colorScheme.primary
-                ) {
-                    LibraryTab.entries.forEach { tab ->
-                        Tab(
-                            selected = state.selectedTab == tab,
-                            onClick = { onSelectTab(tab) },
-                            text = {
-                                Text(
-                                    tab.labelAr,
-                                    fontWeight = if (state.selectedTab == tab) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-
             if (state.isLoading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
@@ -383,47 +225,50 @@ fun LibraryScreen(
                     val series = state.activeSeries
                     val nextIdx = series.episodes.indexOfFirst { it.uri == series.nextEpisode.uri }.coerceAtLeast(0)
                     LazyColumn(
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPlayQueue(series.episodes, nextIdx) }
+                            OneUiCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { onPlayQueue(series.episodes, nextIdx) },
+                                color = MaterialTheme.colorScheme.primary
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(14.dp),
+                                    modifier = Modifier.padding(16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(44.dp)
+                                            .size(46.dp)
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
+                                            .background(Color.White),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Default.PlayArrow,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
-                                    Spacer(Modifier.width(12.dp))
+                                    Spacer(Modifier.width(14.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             if (series.nextEpisode.progressFraction > 0.01f && !series.nextEpisode.isWatched)
                                                 "متابعة ${series.nextEpisode.episodeLabel ?: series.nextEpisode.titleWithoutExt}"
                                             else
                                                 "تشغيل ${series.nextEpisode.episodeLabel ?: series.nextEpisode.titleWithoutExt}",
-                                            fontWeight = FontWeight.Bold
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Spacer(Modifier.height(2.dp))
                                         Text(
                                             series.nextEpisode.displayName,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = Color.White.copy(alpha = 0.85f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -448,8 +293,8 @@ fun LibraryScreen(
                 state.activeFolder != null -> {
                     val folder = state.activeFolder
                     LazyColumn(
-                        contentPadding = PaddingValues(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         itemsIndexed(folder.items, key = { _, item -> item.uri }) { idx, item ->
                             MediaRowCard(
@@ -467,21 +312,22 @@ fun LibraryScreen(
 
                 else -> {
                     LazyColumn(
-                        contentPadding = PaddingValues(bottom = 96.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (state.continueWatching.isNotEmpty() && state.searchQuery.isEmpty() && state.selectedTab != LibraryTab.AUDIO) {
                             item {
                                 Text(
                                     "متابعة المشاهدة",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp)
                                 )
+                            }
+                            item {
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     items(state.continueWatching, key = { it.uri }) { item ->
                                         ContinueWatchingCard(
@@ -495,9 +341,8 @@ fun LibraryScreen(
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                             }
+                            item { Spacer(Modifier.height(2.dp)) }
                         }
 
                         when (state.selectedTab) {
@@ -508,50 +353,55 @@ fun LibraryScreen(
                                             if (settings.autoGroupSeries)
                                                 "لا توجد مسلسلات مجمّعة تلقائياً بعد.\nضع الحلقات في مجلد واحد أو اختر تبويب «المجلدات»."
                                             else
-                                                "تجميع المسلسلات متوقف من الإعدادات."
+                                                "تجميع المسلسلات متوقف من الإعدادات.",
+                                            Icons.Default.VideoLibrary
                                         )
                                     }
                                 } else {
                                     items(state.seriesGroups, key = { it.key }) { series ->
-                                        SeriesCard(
-                                            series = series,
-                                            showThumbnail = settings.showThumbnails,
-                                            onClick = { onOpenSeries(series) },
-                                            onPlayNext = {
-                                                val nextIdx = series.episodes.indexOfFirst { it.uri == series.nextEpisode.uri }.coerceAtLeast(0)
-                                                onPlayQueue(series.episodes, nextIdx)
-                                            }
-                                        )
+                                        Box(Modifier.padding(horizontal = 16.dp)) {
+                                            SeriesCard(
+                                                series = series,
+                                                showThumbnail = settings.showThumbnails,
+                                                onClick = { onOpenSeries(series) },
+                                                onPlayNext = {
+                                                    val nextIdx = series.episodes.indexOfFirst { it.uri == series.nextEpisode.uri }.coerceAtLeast(0)
+                                                    onPlayQueue(series.episodes, nextIdx)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             LibraryTab.FOLDERS -> {
                                 if (state.folderGroups.isEmpty()) {
-                                    item { EmptyStateBox("لا توجد مجلدات فيديو") }
+                                    item { EmptyStateBox("لا توجد مجلدات فيديو", Icons.Default.Folder) }
                                 } else {
                                     items(state.folderGroups, key = { it.folderPath }) { folder ->
                                         val locked = folder.folderPath in state.lockedFolders
-                                        FolderCard(
-                                            folder = folder,
-                                            isLocked = locked,
-                                            onClick = {
-                                                if (locked) onOpenLockedFolder(folder) else onOpenFolder(folder)
-                                            },
-                                            onLock = { onLockFolder(folder.folderPath) },
-                                            onRemoveLock = { onRequestRemoveFolderLock(folder.folderPath) },
-                                            onHide = { onHideFolder(folder.folderPath) }
-                                        )
+                                        Box(Modifier.padding(horizontal = 16.dp)) {
+                                            FolderCard(
+                                                folder = folder,
+                                                isLocked = locked,
+                                                onClick = {
+                                                    if (locked) onOpenLockedFolder(folder) else onOpenFolder(folder)
+                                                },
+                                                onLock = { onLockFolder(folder.folderPath) },
+                                                onRemoveLock = { onRequestRemoveFolderLock(folder.folderPath) },
+                                                onHide = { onHideFolder(folder.folderPath) }
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             LibraryTab.VIDEOS -> {
                                 if (state.allVideos.isEmpty()) {
-                                    item { EmptyStateBox("لا توجد فيديوهات مطابقة") }
+                                    item { EmptyStateBox("لا توجد فيديوهات مطابقة", Icons.Default.PlayCircle) }
                                 } else {
                                     itemsIndexed(state.allVideos, key = { _, item -> item.uri }) { idx, item ->
-                                        Box(Modifier.padding(horizontal = 12.dp)) {
+                                        Box(Modifier.padding(horizontal = 16.dp)) {
                                             MediaRowCard(
                                                 item = item,
                                                 settings = settings,
@@ -568,10 +418,10 @@ fun LibraryScreen(
 
                             LibraryTab.AUDIO -> {
                                 if (state.allAudio.isEmpty()) {
-                                    item { EmptyStateBox("لا توجد ملفات صوتية") }
+                                    item { EmptyStateBox("لا توجد ملفات صوتية", Icons.Default.Audiotrack) }
                                 } else {
                                     itemsIndexed(state.allAudio, key = { _, item -> item.uri }) { idx, item ->
-                                        Box(Modifier.padding(horizontal = 12.dp)) {
+                                        Box(Modifier.padding(horizontal = 16.dp)) {
                                             MediaRowCard(
                                                 item = item,
                                                 settings = settings,
@@ -595,18 +445,395 @@ fun LibraryScreen(
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("حذف الملف؟") },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    "حذف الملف؟",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = { Text("سيتم حذف «${target.displayName}» من الجهاز نهائياً.") },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteItem(target)
                     deleteTarget = null
-                }) { Text("حذف") }
+                }) {
+                    Text("حذف", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("إلغاء") }
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("إلغاء", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
             }
         )
+    }
+}
+
+@Composable
+private fun LibraryTopBar(
+    title: String,
+    subtitle: String?,
+    inDetail: Boolean,
+    searchExpanded: Boolean,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    onToggleSearch: () -> Unit,
+    onNavigateUp: () -> Unit,
+    sortMenuExpanded: Boolean,
+    onSortMenuChange: (Boolean) -> Unit,
+    sortField: SortField,
+    sortAscending: Boolean,
+    onUpdateSort: (SortField, Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(top = 10.dp, bottom = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (inDetail) {
+                OneUiCircularIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "رجوع",
+                    onClick = onNavigateUp
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                if (!searchExpanded) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                OneUiCircularIconButton(
+                    icon = if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = "بحث",
+                    onClick = onToggleSearch
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+
+            Box {
+                OneUiCircularIconButton(
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    contentDescription = "فرز",
+                    onClick = { onSortMenuChange(true) }
+                )
+                DropdownMenu(
+                    expanded = sortMenuExpanded,
+                    onDismissRequest = { onSortMenuChange(false) },
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    SortField.entries.forEach { field ->
+                        val selected = sortField == field
+                        DropdownMenuItem(
+                            text = {
+                                val marker = if (selected) {
+                                    if (sortAscending) " ↑" else " ↓"
+                                } else ""
+                                Text(
+                                    "${field.labelAr}$marker",
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            leadingIcon = {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Spacer(Modifier.size(24.dp))
+                                }
+                            },
+                            onClick = {
+                                val asc = if (sortField == field) !sortAscending else true
+                                onUpdateSort(field, asc)
+                                onSortMenuChange(false)
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (!inDetail) {
+                Spacer(Modifier.width(8.dp))
+                OneUiCircularIconButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = "تحديث",
+                    onClick = onRefresh
+                )
+                Spacer(Modifier.width(8.dp))
+                OneUiCircularIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = "الإعدادات",
+                    onClick = onOpenSettings
+                )
+            }
+        }
+
+        if (!inDetail && searchExpanded) {
+            Spacer(Modifier.height(12.dp))
+            OneUiSearchField(value = searchQuery, onValueChange = onSearchChange)
+        }
+    }
+}
+
+@Composable
+private fun OneUiSearchField(
+    value: String,
+    onValueChange: (String) -> Unit
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        modifier = Modifier.fillMaxWidth(),
+        decorationBox = { innerTextField ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 18.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) {
+                        Text(
+                            "ابحث في الفيديوهات والمسلسلات...",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    innerTextField()
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun PermissionGate(
+    onRequestPermission: () -> Unit,
+    onOpenExternalFile: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(104.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.VideoLibrary,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp)
+            )
+        }
+        Spacer(Modifier.height(22.dp))
+        Text(
+            "السماح بالوصول إلى الفيديوهات والصوتيات",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "يحتاج المشغّل إذن قراءة ملفات الوسائط المحلية لعرض المسلسلات والمجلدات وتشغيلها فوراً بدون إنترنت.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(26.dp))
+        OneUiPillButton(
+            text = "منح الإذن",
+            onClick = onRequestPermission,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
+        OneUiPillButton(
+            text = "أو فتح ملف مباشرة",
+            onClick = onOpenExternalFile,
+            modifier = Modifier.fillMaxWidth(),
+            filled = false
+        )
+    }
+}
+
+@Composable
+private fun OneUiBottomBar(
+    selectedTab: LibraryTab,
+    onSelectTab: (LibraryTab) -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                LibraryTab.entries.forEach { tab ->
+                    val selected = tab == selectedTab
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onSelectTab(tab) }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(58.dp)
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                tabIcon(tab),
+                                contentDescription = tab.labelAr,
+                                tint = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            tab.labelAr,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun tabIcon(tab: LibraryTab): ImageVector {
+    return when (tab) {
+        LibraryTab.SERIES -> Icons.Default.VideoLibrary
+        LibraryTab.FOLDERS -> Icons.Default.Folder
+        LibraryTab.VIDEOS -> Icons.Default.PlayCircle
+        LibraryTab.AUDIO -> Icons.Default.Audiotrack
+    }
+}
+
+@Composable
+private fun NowPlayingBar(
+    title: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OneUiIconBadge(
+            icon = Icons.Default.PlayArrow,
+            size = 40.dp,
+            iconSize = 20.dp,
+            corner = 14.dp
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "قيد التشغيل في الخلفية",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 15.dp, vertical = 8.dp)
+        ) {
+            Text(
+                "فتح",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 
@@ -616,70 +843,65 @@ private fun ContinueWatchingCard(
     showThumbnail: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .width(172.dp)
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(14.dp)
+    OneUiCard(
+        modifier = Modifier.width(190.dp),
+        onClick = onClick
     ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Color(0xFF0A0A0C))
-            ) {
-                if (showThumbnail && !item.isAudio) {
-                    MediaThumbnail(item.uri, false, Modifier.fillMaxSize())
-                } else {
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = BrandWhite.copy(alpha = 0.7f),
-                        modifier = Modifier
-                            .size(36.dp)
-                            .align(Alignment.Center)
-                    )
-                }
-                Box(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(Color(0xFF0A0A0C))
+        ) {
+            if (showThumbnail && !item.isAudio) {
+                MediaThumbnail(item.uri, false, Modifier.fillMaxSize())
+            } else {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = BrandWhite.copy(alpha = 0.7f),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f))
-                            )
-                        )
-                )
-                val remaining = (item.durationMs - (item.history?.positionMs ?: 0L)).coerceAtLeast(0L)
-                Text(
-                    "متبقٍ ${FormatUtils.formatDuration(remaining)}",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp)
-                )
-                LinearProgressIndicator(
-                    progress = { item.progressFraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .align(Alignment.BottomCenter),
-                    color = BrandWhite,
-                    trackColor = Color.White.copy(alpha = 0.25f)
+                        .size(36.dp)
+                        .align(Alignment.Center)
                 )
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))
+                        )
+                    )
+            )
+            val remaining = (item.durationMs - (item.history?.positionMs ?: 0L)).coerceAtLeast(0L)
             Text(
-                text = item.episodeLabel?.let { "${item.parsedSeriesName ?: item.folderName} • $it" }
-                    ?: item.titleWithoutExt,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                "متبقٍ ${FormatUtils.formatDuration(remaining)}",
+                color = Color.White,
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+            )
+            LinearProgressIndicator(
+                progress = { item.progressFraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .align(Alignment.BottomCenter),
+                color = OneUiBlueDark,
+                trackColor = Color.White.copy(alpha = 0.25f)
             )
         }
+        Text(
+            text = item.episodeLabel?.let { "${item.parsedSeriesName ?: item.folderName} • $it" }
+                ?: item.titleWithoutExt,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+        )
     }
 }
 
@@ -690,25 +912,21 @@ private fun SeriesCard(
     onClick: () -> Unit,
     onPlayNext: () -> Unit
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(16.dp)
+    OneUiCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .width(116.dp)
+                    .width(124.dp)
                     .aspectRatio(16f / 10f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(Color(0xFF0A0A0C))
             ) {
                 if (showThumbnail) {
@@ -724,10 +942,10 @@ private fun SeriesCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.7f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
                         "${series.episodes.size} حلقة",
@@ -737,11 +955,11 @@ private fun SeriesCard(
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     series.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -752,7 +970,7 @@ private fun SeriesCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 val progress = if (series.episodes.isNotEmpty()) {
                     series.watchedCount.toFloat() / series.episodes.size.toFloat()
                 } else 0f
@@ -760,13 +978,21 @@ private fun SeriesCard(
                     progress = { progress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = if (progress >= 1f) BrandWhite else BrandPlatinum,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant
                 )
             }
-            IconButton(onClick = onPlayNext) {
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clickable(onClick = onPlayNext),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     Icons.Default.PlayArrow,
                     contentDescription = "تشغيل الحلقة التالية",
@@ -777,7 +1003,18 @@ private fun SeriesCard(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun folderBadgeColors(folderPath: String, isLocked: Boolean): Pair<Color, Color> {
+    val scheme = MaterialTheme.colorScheme
+    if (isLocked) return scheme.errorContainer to scheme.error
+    return when ((folderPath.hashCode() and 0x7fffffff) % 4) {
+        0 -> scheme.primaryContainer to scheme.primary
+        1 -> scheme.tertiaryContainer to scheme.tertiary
+        2 -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        else -> scheme.primaryContainer to scheme.primary
+    }
+}
+
 @Composable
 private fun FolderCard(
     folder: FolderGroup,
@@ -788,47 +1025,36 @@ private fun FolderCard(
     onHide: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = { menuOpen = true }
-            ),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(14.dp)
+    val (badgeBg, badgeTint) = folderBadgeColors(folder.folderPath, isLocked)
+    OneUiCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        onLongClick = { menuOpen = true }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (isLocked) Icons.Default.Lock else Icons.Default.Folder,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(if (isLocked) 24.dp else 26.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
+            OneUiIconBadge(
+                icon = if (isLocked) Icons.Default.Lock else Icons.Default.Folder,
+                tint = badgeTint,
+                background = badgeBg,
+                size = 50.dp,
+                iconSize = 26.dp,
+                corner = 17.dp
+            )
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     folder.folderName,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     if (isLocked) "${folder.items.size} فيديو • مجلد محمي (بصمة / رمز الجهاز)"
                     else "${folder.items.size} فيديو • ${FormatUtils.formatDuration(folder.totalDurationMs)} • مُشاهَد ${folder.watchedCount}",
@@ -840,9 +1066,18 @@ private fun FolderCard(
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "خيارات")
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "خيارات",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
                     if (isLocked) {
                         DropdownMenuItem(
                             text = { Text("إلغاء حماية المجلد") },
@@ -889,29 +1124,26 @@ private fun MediaRowCard(
     var menuOpen by remember { mutableStateOf(false) }
     val displayTitle = if (settings.showFileExtension) item.displayName else item.titleWithoutExt
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(14.dp)
+    OneUiCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .width(if (item.isAudio) 56.dp else 112.dp)
+                    .width(if (item.isAudio) 60.dp else 122.dp)
                     .aspectRatio(if (item.isAudio) 1f else 16f / 9f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFF0A0A0C))
             ) {
                 if (item.isAudio) {
                     Icon(
-                        Icons.Default.AudioFile,
+                        Icons.Default.Audiotrack,
                         contentDescription = null,
                         tint = BrandWhite,
                         modifier = Modifier
@@ -932,25 +1164,25 @@ private fun MediaRowCard(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(4.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color.Black.copy(alpha = 0.78f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.75f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             FormatUtils.formatDuration(item.durationMs),
                             color = Color.White,
-                            fontSize = 10.sp
+                            fontSize = 9.sp
                         )
                     }
                     if (settings.showResolutionBadge && item.resolutionLabel != null) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(4.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(BrandWhite.copy(alpha = 0.94f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .padding(5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.92f))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 item.resolutionLabel!!,
@@ -961,40 +1193,48 @@ private fun MediaRowCard(
                         }
                     }
                     if (settings.showWatchedBadge && item.isWatched) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = "مشاهَد",
-                            tint = BrandWhite,
+                        Box(
                             modifier = Modifier
-                                .size(18.dp)
                                 .align(Alignment.TopEnd)
-                                .padding(3.dp)
-                        )
+                                .padding(5.dp)
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = "مشاهَد",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
                     if (item.progressFraction > 0.01f && !item.isWatched) {
                         LinearProgressIndicator(
                             progress = { item.progressFraction },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(3.dp)
+                                .height(4.dp)
                                 .align(Alignment.BottomCenter),
-                            color = BrandWhite,
+                            color = OneUiBlueDark,
                             trackColor = Color.White.copy(alpha = 0.2f)
                         )
                     }
                 }
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     displayTitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (item.isWatched) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                    color = if (item.isWatched) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1003,7 +1243,7 @@ private fun MediaRowCard(
                         Text(
                             item.episodeLabel!!,
                             style = MaterialTheme.typography.labelSmall,
-                            color = BrandWhite,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1016,9 +1256,18 @@ private fun MediaRowCard(
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "خيارات")
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "خيارات",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
                     DropdownMenuItem(
                         text = { Text(if (item.isWatched) "تحديد كغير مشاهَد" else "تحديد كمشاهَد") },
                         onClick = {
@@ -1094,17 +1343,33 @@ private fun MediaThumbnail(uri: String, isAudio: Boolean, modifier: Modifier = M
 }
 
 @Composable
-private fun EmptyStateBox(message: String) {
-    Box(
+private fun EmptyStateBox(message: String, icon: ImageVector = Icons.Default.VideoLibrary) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 72.dp, horizontal = 24.dp),
-        contentAlignment = Alignment.Center
+            .padding(vertical = 64.dp, horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Box(
+            modifier = Modifier
+                .size(74.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+        Spacer(Modifier.height(16.dp))
         Text(
             message,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
     }
 }
