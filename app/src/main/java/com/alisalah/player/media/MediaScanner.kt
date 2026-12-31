@@ -10,8 +10,55 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class MediaScanner(private val context: Context) {
+    @Volatile
+    private var rootCacheAt = 0L
+    @Volatile
+    private var rootCache: RootScanResult? = null
 
-    suspend fun scanVideos(): List<MediaItemModel> = withContext(Dispatchers.IO) {
+    suspend fun scanVideos(rootEnabled: Boolean = false): List<MediaItemModel> {
+        val base = queryVideos()
+        if (!rootEnabled) return base
+        return mergeWithRoot(base, getRootScan()?.videos.orEmpty())
+    }
+
+    suspend fun scanAudio(rootEnabled: Boolean = false): List<MediaItemModel> {
+        val base = queryAudio()
+        if (!rootEnabled) return base
+        return mergeWithRoot(base, getRootScan()?.audio.orEmpty())
+    }
+
+    private suspend fun getRootScan(): RootScanResult? {
+        val now = System.currentTimeMillis()
+        rootCache?.let { cached ->
+            if (now - rootCacheAt < 3_000L) return cached
+        }
+        val result = RootMediaScanner.scan() ?: return null
+        rootCache = result
+        rootCacheAt = System.currentTimeMillis()
+        return result
+    }
+
+    private fun mergeWithRoot(
+        base: List<MediaItemModel>,
+        extra: List<MediaItemModel>
+    ): List<MediaItemModel> {
+        if (extra.isEmpty()) return base
+        val seen = HashSet<String>()
+        base.forEach { item ->
+            item.filePath?.let { seen.add(it) }
+            seen.add(item.uri)
+        }
+        val merged = base.toMutableList()
+        for (item in extra) {
+            val fileKey = item.filePath ?: item.uri
+            if (!seen.contains(fileKey) && seen.add(fileKey) && seen.add(item.uri)) {
+                merged.add(item)
+            }
+        }
+        return merged
+    }
+
+    private suspend fun queryVideos(): List<MediaItemModel> = withContext(Dispatchers.IO) {
         val result = mutableListOf<MediaItemModel>()
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -95,7 +142,8 @@ class MediaScanner(private val context: Context) {
                             mimeType = mime,
                             parsedSeriesName = parsed?.seriesName,
                             seasonNumber = parsed?.seasonNumber,
-                            episodeNumber = parsed?.episodeNumber
+                            episodeNumber = parsed?.episodeNumber,
+                            filePath = dataPath
                         )
                     )
                 }
@@ -104,7 +152,7 @@ class MediaScanner(private val context: Context) {
         result
     }
 
-    suspend fun scanAudio(): List<MediaItemModel> = withContext(Dispatchers.IO) {
+    private suspend fun queryAudio(): List<MediaItemModel> = withContext(Dispatchers.IO) {
         val result = mutableListOf<MediaItemModel>()
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -178,7 +226,8 @@ class MediaScanner(private val context: Context) {
                             width = 0,
                             height = 0,
                             isAudio = true,
-                            mimeType = mime
+                            mimeType = mime,
+                            filePath = dataPath
                         )
                     )
                 }

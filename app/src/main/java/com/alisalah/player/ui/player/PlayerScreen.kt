@@ -3,6 +3,7 @@ package com.alisalah.player.ui.player
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.media.AudioManager
 import android.view.View
@@ -78,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -105,6 +107,7 @@ import com.alisalah.player.data.settings.EqPreset
 import com.alisalah.player.data.settings.OrientationSetting
 import com.alisalah.player.data.settings.ResizeModeSetting
 import com.alisalah.player.media.MediaItemModel
+import com.alisalah.player.media.VideoFramePreview
 import com.alisalah.player.media.TrackOption
 import com.alisalah.player.player.PlayerHolder
 import com.alisalah.player.player.SeekMath
@@ -179,6 +182,11 @@ fun PlayerScreen(
     var hudProgress by remember { mutableFloatStateOf(0f) }
     var isDraggingSeek by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableLongStateOf(0L) }
+    var hudSubText by remember { mutableStateOf<String?>(null) }
+    var isGestureSeeking by remember { mutableStateOf(false) }
+    var gestureSeekStartMs by remember { mutableLongStateOf(0L) }
+    var seekFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    var seekFramePos by remember { mutableLongStateOf(-1L) }
     var autoNextCountdown by remember { mutableIntStateOf(0) }
 
     fun saveCurrentPosition(markWatchedIfNearEnd: Boolean = true) {
@@ -258,7 +266,7 @@ fun PlayerScreen(
 
         scope.launch {
             val saved = historyDao.getByUri(item.uri)
-            val mediaItem = PlayerHolder.buildMediaItem(item)
+            val mediaItem = PlayerHolder.buildMediaItem(context, item)
             val resumePos = if (autoResume && saved != null && !saved.watched && saved.positionMs > 3000L) {
                 saved.positionMs
             } else 0L
@@ -401,6 +409,26 @@ fun PlayerScreen(
         if (hudText != null && !isDraggingSeek) {
             delay(900)
             hudText = null
+            hudSubText = null
+        }
+    }
+
+    // XPlayer-style frame preview during horizontal seek gesture
+    LaunchedEffect(isGestureSeeking, seekPreviewMs, currentItem?.uri) {
+        val item = currentItem
+        if (!isGestureSeeking || item == null) {
+            if (!isGestureSeeking) {
+                seekFrame = null
+                seekFramePos = -1L
+            }
+            return@LaunchedEffect
+        }
+        delay(120)
+        if (seekPreviewMs != seekFramePos) {
+            VideoFramePreview.frame(context, item.uri, seekPreviewMs)?.let { bitmap ->
+                seekFrame = bitmap
+                seekFramePos = seekPreviewMs
+            }
         }
     }
 
@@ -478,6 +506,10 @@ fun PlayerScreen(
                                 val downTime = System.currentTimeMillis()
                                 val viewW = size.width.toFloat().coerceAtLeast(1f)
                                 val viewH = size.height.toFloat().coerceAtLeast(1f)
+                                val dm = context.resources.displayMetrics
+                                val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                                val seekDpi = (if (isLandscape) dm.xdpi else dm.ydpi).takeIf { it > 0f }
+                                    ?: dm.densityDpi.toFloat().coerceAtLeast(1f)
 
                                 var dragMode = "" // "", "brightness", "volume", "seek", "pinch"
                                 val startSeekPos = player.currentPosition.coerceAtLeast(0L)
@@ -523,7 +555,7 @@ fun PlayerScreen(
                                         if (!isLocked && dragMode.isEmpty() && (abs(dx) > 28f || abs(dy) > 28f)) {
                                             longPressJob?.cancel()
                                             if (longPressed) continue
-                                            dragMode = if (abs(dx) > abs(dy) * 1.25f) {
+                                            dragMode = if (abs(dx) >= abs(dy)) {
                                                 if (latestSettings.gestureSeek) "seek" else "ignored"
                                             } else {
                                                 if (downPos.x < viewW * 0.5f) {
@@ -536,14 +568,16 @@ fun PlayerScreen(
                                                 // أثناء السحب لا نلمس المشغّل إطلاقاً: الفيديو يبقى شغالاً،
                                                 // والقفز إلى الموضع الجديد يتم مرة واحدة فقط عند رفع الإصبع.
                                                 seekPreviewMs = startSeekPos
+                                                gestureSeekStartMs = startSeekPos
                                                 isDraggingSeek = true
+                                                isGestureSeeking = true
                                             }
                                         }
 
                                         when (dragMode) {
                                             "brightness" -> {
-                                                val delta = (-dy / (viewH * 0.7f))
-                                                val target = (startBright + delta).coerceIn(0.02f, 1f)
+                                                val delta = -dy / viewH
+                                                val target = (startBright + delta).coerceIn(0.01f, 1f)
                                                 activity?.window?.let { w ->
                                                     val lp = w.attributes
                                                     lp.screenBrightness = target
@@ -557,7 +591,7 @@ fun PlayerScreen(
                                             }
                                             "volume" -> {
                                                 val maxBoost = latestSettings.volumeBoostMaxPercent
-                                                val delta = ((-dy / (viewH * 0.65f)) * maxBoost).toInt()
+                                                val delta = ((-dy / viewH) * maxBoost.toFloat()).toInt()
                                                 val target = (startVolPct + delta).coerceIn(0, maxBoost)
                                                 applySystemAndBoostVolume(target)
                                                 hudKind = "volume"
@@ -566,18 +600,18 @@ fun PlayerScreen(
                                                 change.consume()
                                             }
                                             "seek" -> {
-                                                val dxFraction = dx / viewW
                                                 val maxDur = player.duration.coerceAtLeast(durationMs).coerceAtLeast(0L)
                                                 val targetMs = SeekMath.gestureSeekTarget(
                                                     startPosMs = startSeekPos,
-                                                    dxFraction = dxFraction,
-                                                    sensitivity = latestSettings.seekSensitivity,
+                                                    dxPx = dx,
+                                                    dpi = seekDpi,
                                                     durationMs = maxDur
                                                 )
-                                                val deltaMs = SeekMath.gestureSeekDeltaMs(dxFraction, latestSettings.seekSensitivity)
+                                                val deltaMs = targetMs - startSeekPos
                                                 seekPreviewMs = targetMs
                                                 hudKind = "seek"
-                                                hudText = "${FormatUtils.formatDuration(targetMs)}  (${FormatUtils.formatSignedDuration(deltaMs)})"
+                                                hudText = FormatUtils.formatDuration(targetMs)
+                                                hudSubText = FormatUtils.formatSignedDuration(deltaMs)
                                                 change.consume()
                                             }
                                         }
@@ -594,10 +628,14 @@ fun PlayerScreen(
                                     // قفزة واحدة عند رفع الإصبع مع إبقاء حالة التشغيل كما هي (بدون إيقاف)
                                     val maxDur = player.duration.coerceAtLeast(durationMs).coerceAtLeast(0L)
                                     val target = seekPreviewMs.coerceIn(0L, maxDur)
-                                    player.seekTo(target)
-                                    currentPosMs = target
+                                    if (abs(target - gestureSeekStartMs) >= 500L) {
+                                        player.seekTo(target)
+                                        currentPosMs = target
+                                    }
                                     isDraggingSeek = false
+                                    isGestureSeeking = false
                                     hudText = null
+                                    hudSubText = null
                                 } else if (dragMode.isEmpty() && !longPressed) {
                                     val elapsed = System.currentTimeMillis() - downTime
                                     if (elapsed < 300) {
@@ -647,15 +685,26 @@ fun PlayerScreen(
                 .padding(top = 22.dp)
         )
 
-        // Center HUD for Gestures
+        // Center HUD for Gestures (XPlayer style)
         GestureHud(
             visible = hudText != null && !isInPipMode,
             hudKind = hudKind,
             hudText = hudText,
-            hudProgress = hudProgress,
-            boostActive = currentVolumePercent > 100,
+            hudSubText = hudSubText,
             modifier = Modifier.align(Alignment.Center)
         )
+
+        // XPlayer-style side indicator: volume on left, brightness on right
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            GestureSideIndicator(
+                visible = (hudKind == "brightness" || hudKind == "volume") && hudText != null && !isInPipMode,
+                kind = hudKind,
+                progress = hudProgress,
+                modifier = Modifier
+                    .align(if (hudKind == "brightness") Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 10.dp)
+            )
+        }
 
         // Active sleep timer chip
         if (sleepState.isActive && !isInPipMode) {
@@ -1034,6 +1083,20 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
+
+        // XPlayer-style bottom preview bubble during horizontal swipe seek
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            GestureSeekPreview(
+                visible = isGestureSeeking && !isInPipMode,
+                targetMs = seekPreviewMs,
+                durationMs = durationMs,
+                deltaMs = seekPreviewMs - gestureSeekStartMs,
+                frame = seekFrame,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+            )
         }
     }
 

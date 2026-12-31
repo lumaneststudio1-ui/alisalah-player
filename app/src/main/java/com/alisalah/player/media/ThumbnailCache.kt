@@ -20,6 +20,7 @@ object ThumbnailCache {
     suspend fun load(context: Context, uriString: String, isAudio: Boolean): Bitmap? {
         cache.get(uriString)?.let { return it }
         if (isAudio) return null
+        if (uriString.startsWith(MediaItemModel.ROOT_URI_PREFIX)) return null
         return withContext(Dispatchers.IO) {
             val bmp = runCatching {
                 val uri = Uri.parse(uriString)

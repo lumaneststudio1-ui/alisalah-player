@@ -2,27 +2,21 @@ package com.alisalah.player.player
 
 /**
  * حسابات نقية لسحب التقديم (يسهّل اختبارها وضمان ثبات النتائج).
+ * تحاكي XPlayer: 22 ثانية لكل بوصة واحدة من حركة الإصبع.
  */
 object SeekMath {
-    const val HORIZONTAL_SEEK_RANGE_SEC_CALM = 60f
-    const val HORIZONTAL_SEEK_RANGE_SEC_NORMAL = 110f
-    const val HORIZONTAL_SEEK_RANGE_SEC_FAST = 180f
+    const val MS_PER_INCH = 22_000f
 
-    fun seekRangeSeconds(sensitivity: Int): Float = when (sensitivity) {
-        1 -> HORIZONTAL_SEEK_RANGE_SEC_CALM
-        3 -> HORIZONTAL_SEEK_RANGE_SEC_FAST
-        else -> HORIZONTAL_SEEK_RANGE_SEC_NORMAL
-    }
-
-    /** إزاحة التقديم بالمللي ثانية مقابل نسبة السحب من عرض الشاشة. */
-    fun gestureSeekDeltaMs(dxFraction: Float, sensitivity: Int): Long {
-        return (dxFraction * seekRangeSeconds(sensitivity) * 1000f).toLong()
+    /** إزاحة التقديم بالمللي ثانية مقابل مسافة حركة الإصبع بالبكسل وكثافة الشاشة (dpi). */
+    fun gestureSeekDeltaMs(dxPx: Float, dpi: Float): Long {
+        if (dpi <= 0f) return 0L
+        return (dxPx / dpi * MS_PER_INCH).toLong()
     }
 
     /** الهدف النهائي للسحب مع تقييده بين بداية الفيديو ونهايته. */
-    fun gestureSeekTarget(startPosMs: Long, dxFraction: Float, sensitivity: Int, durationMs: Long): Long {
+    fun gestureSeekTarget(startPosMs: Long, dxPx: Float, dpi: Float, durationMs: Long): Long {
         val maxDur = durationMs.coerceAtLeast(0L)
-        return (startPosMs.coerceAtLeast(0L) + gestureSeekDeltaMs(dxFraction, sensitivity))
+        return (startPosMs.coerceAtLeast(0L) + gestureSeekDeltaMs(dxPx, dpi))
             .coerceIn(0L, maxDur)
     }
 

@@ -84,14 +84,34 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val unlocked = nav.unlockedFolders
 
         val allVideosDecorated = videos
+            .map { item ->
+                val h = historyMap[item.uri]
+                item.copy(
+                    history = h,
+                    durationMs = if (item.durationMs <= 0L && h != null && h.durationMs > 0L) {
+                        h.durationMs
+                    } else {
+                        item.durationMs
+                    }
+                )
+            }
             .filter { FolderAccess.isFolderListed(it.folderPath, hidden) && it.durationMs >= minDurMs }
-            .map { it.copy(history = historyMap[it.uri]) }
         val accessibleVideos = allVideosDecorated
             .filter { FolderAccess.isContentAccessible(it.folderPath, hidden, locked, unlocked) }
 
         val allAudioDecorated = audio
+            .map { item ->
+                val h = historyMap[item.uri]
+                item.copy(
+                    history = h,
+                    durationMs = if (item.durationMs <= 0L && h != null && h.durationMs > 0L) {
+                        h.durationMs
+                    } else {
+                        item.durationMs
+                    }
+                )
+            }
             .filter { FolderAccess.isFolderListed(it.folderPath, hidden) }
-            .map { it.copy(history = historyMap[it.uri]) }
         val accessibleAudio = allAudioDecorated
             .filter { FolderAccess.isContentAccessible(it.folderPath, hidden, locked, unlocked) }
 
@@ -113,6 +133,24 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val sortedVideos = searchedVideos.sortedWith(sortComparator)
         val sortedAudio = searchedAudio.sortedWith(sortComparator)
 
+        val folderBaseComparator = when (settings.sortField) {
+            SortField.NAME -> Comparator<FolderGroup> { a, b ->
+                SeriesParser.naturalCompare(a.folderName, b.folderName)
+            }
+            SortField.DATE -> compareBy<FolderGroup> { folder ->
+                folder.items.maxOfOrNull { it.dateModifiedSec } ?: 0L
+            }
+            SortField.SIZE -> compareBy<FolderGroup> { folder ->
+                folder.items.sumOf { it.sizeBytes }
+            }
+            SortField.DURATION -> compareBy<FolderGroup> { folder -> folder.totalDurationMs }
+        }
+        val folderComparator = folderBaseComparator.thenComparator { a, b ->
+            SeriesParser.naturalCompare(a.folderName, b.folderName)
+        }.let { comparator ->
+            if (settings.sortAscending) comparator else comparator.reversed()
+        }
+
         val folders = allVideosDecorated
             .groupBy { it.folderPath }
             .map { (path, items) ->
@@ -127,17 +165,32 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             .filter { q.isEmpty() || it.folderName.lowercase().contains(q) || it.items.any { item -> item.displayName.lowercase().contains(q) } }
-            .sortedWith(
-                if (settings.sortAscending) {
-                    Comparator { a, b -> SeriesParser.naturalCompare(a.folderName, b.folderName) }
-                } else {
-                    Comparator { a, b -> SeriesParser.naturalCompare(b.folderName, a.folderName) }
-                }
-            )
+            .sortedWith(folderComparator)
+
+        val seriesBaseComparator = when (settings.sortField) {
+            SortField.NAME -> Comparator<SeriesGroup> { a, b ->
+                SeriesParser.naturalCompare(a.title, b.title)
+            }
+            SortField.DATE -> compareBy<SeriesGroup> { group ->
+                group.episodes.maxOfOrNull { it.dateModifiedSec } ?: 0L
+            }
+            SortField.SIZE -> compareBy<SeriesGroup> { group ->
+                group.episodes.sumOf { it.sizeBytes }
+            }
+            SortField.DURATION -> compareBy<SeriesGroup> { group ->
+                group.episodes.sumOf { it.durationMs }
+            }
+        }
+        val seriesComparator = seriesBaseComparator.thenComparator { a, b ->
+            SeriesParser.naturalCompare(a.title, b.title)
+        }.let { comparator ->
+            if (settings.sortAscending) comparator else comparator.reversed()
+        }
 
         val series = if (settings.autoGroupSeries) {
             SeriesParser.buildSeriesGroups(accessibleVideos)
                 .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.episodes.any { ep -> ep.displayName.lowercase().contains(q) } }
+                .sortedWith(seriesComparator)
         } else {
             emptyList()
         }
@@ -181,8 +234,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun refresh() {
         viewModelScope.launch {
             isLoading.value = true
-            val videos = scanner.scanVideos()
-            val audio = scanner.scanAudio()
+            val rootEnabled = app.settings.current.rootEnabled
+            val videos = scanner.scanVideos(rootEnabled)
+            val audio = scanner.scanAudio(rootEnabled)
             rawVideos.value = videos
             rawAudio.value = audio
             isLoading.value = false
@@ -302,8 +356,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 SeriesParser.naturalCompare(a.displayName, b.displayName)
             }
             SortField.DATE -> compareBy<MediaItemModel> { it.dateModifiedSec }
+                .thenComparator { a, b -> SeriesParser.naturalCompare(a.displayName, b.displayName) }
             SortField.SIZE -> compareBy<MediaItemModel> { it.sizeBytes }
+                .thenComparator { a, b -> SeriesParser.naturalCompare(a.displayName, b.displayName) }
             SortField.DURATION -> compareBy<MediaItemModel> { it.durationMs }
+                .thenComparator { a, b -> SeriesParser.naturalCompare(a.displayName, b.displayName) }
         }
         return if (ascending) base else base.reversed()
     }

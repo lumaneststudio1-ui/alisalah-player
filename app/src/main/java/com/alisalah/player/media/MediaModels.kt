@@ -20,8 +20,15 @@ data class MediaItemModel(
     val parsedSeriesName: String? = null,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
-    val history: PlaybackHistoryEntity? = null
+    val history: PlaybackHistoryEntity? = null,
+    val filePath: String? = null
 ) {
+    /** ملف تم العثور عليه عبر الروت ولا يستطيع التطبيق الوصول إليه مباشرة. */
+    val isRootFile: Boolean get() = uri.startsWith(ROOT_URI_PREFIX)
+
+    /** المسار الفعلي على الجهاز (لملفات MediaStore أو ملفات وضع الروت). */
+    val localPath: String? get() = if (isRootFile) uri.removePrefix(ROOT_URI_PREFIX) else filePath
+
     val progressFraction: Float
         get() {
             val h = history ?: return 0f
@@ -53,6 +60,10 @@ data class MediaItemModel(
                 else -> null
             }
         }
+
+    companion object {
+        const val ROOT_URI_PREFIX = "rootfile://"
+    }
 }
 
 data class FolderGroup(

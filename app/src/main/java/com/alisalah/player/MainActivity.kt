@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,15 +35,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.player.PlaybackService
 import com.alisalah.player.player.PlayerHolder
+import com.alisalah.player.root.RootMediaCache
+import com.alisalah.player.root.RootShell
 import com.alisalah.player.ui.library.LibraryScreen
 import com.alisalah.player.ui.library.LibraryViewModel
 import com.alisalah.player.ui.player.PlayerScreen
 import com.alisalah.player.ui.settings.SettingsScreen
 import com.alisalah.player.ui.theme.AliSalahPlayerTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class AppRoute {
@@ -149,7 +154,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val deleteItem: (MediaItemModel) -> Unit = { item ->
+            val deleteItemNormally: (MediaItemModel) -> Unit = { item ->
                 val uri = Uri.parse(item.uri)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     runCatching {
@@ -173,15 +178,42 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val shareItem: (MediaItemModel) -> Unit = { item ->
+            val deleteItem: (MediaItemModel) -> Unit = { item ->
+                val localPath = item.localPath
+                if (settings.rootEnabled && !localPath.isNullOrBlank()) {
+                    lifecycleScope.launch {
+                        val ok = RootShell.deleteFile(localPath)
+                        if (ok) {
+                            runCatching {
+                                MediaScannerConnection.scanFile(this@MainActivity, arrayOf(localPath), null)
+                            }
+                            if (!item.isRootFile) {
+                                runCatching { contentResolver.delete(Uri.parse(item.uri), null, null) }
+                            }
+                            Toast.makeText(this@MainActivity, "تم حذف الملف", Toast.LENGTH_SHORT).show()
+                            delay(300)
+                            libraryViewModel.refresh()
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "تعذر الحذف المباشر — محاولة الطريقة العادية",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            deleteItemNormally(item)
+                        }
+                    }
+                } else {
+                    deleteItemNormally(item)
+                }
+            }
+
+            val launchShare: (Uri, String, String) -> Unit = { uri, name, mime ->
                 runCatching {
-                    val uri = Uri.parse(item.uri)
-                    val mime = item.mimeType.ifBlank { if (item.isAudio) "audio/*" else "video/*" }
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = mime
                         putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_SUBJECT, item.displayName)
-                        clipData = ClipData.newRawUri(item.displayName, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, name)
+                        clipData = ClipData.newRawUri(name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     startActivity(Intent.createChooser(sendIntent, "مشاركة الملف"))
@@ -190,7 +222,36 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(hasMediaPermission) {
+            val shareItem: (MediaItemModel) -> Unit = { item ->
+                val mime = item.mimeType.ifBlank { if (item.isAudio) "audio/*" else "video/*" }
+                if (item.isRootFile) {
+                    lifecycleScope.launch {
+                        val cached = RootMediaCache.prepare(this@MainActivity, item)
+                        if (cached != null) {
+                            runCatching {
+                                val shareUri = FileProvider.getUriForFile(
+                                    this@MainActivity,
+                                    "${this@MainActivity.packageName}.files",
+                                    cached
+                                )
+                                launchShare(shareUri, item.displayName, mime)
+                            }.onFailure {
+                                Toast.makeText(this@MainActivity, "تعذرت المشاركة", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "تعذر تجهيز الملف للمشاركة",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                } else {
+                    launchShare(Uri.parse(item.uri), item.displayName, mime)
+                }
+            }
+
+            LaunchedEffect(hasMediaPermission, settings.rootEnabled) {
                 if (hasMediaPermission) {
                     libraryViewModel.refresh()
                 }

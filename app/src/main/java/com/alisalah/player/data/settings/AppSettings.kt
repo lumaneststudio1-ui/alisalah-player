@@ -78,7 +78,6 @@ data class AppSettings(
     val gestureDoubleTap: Boolean = true,
     val gestureLongPressSpeed: Boolean = true,
     val gesturePinchZoom: Boolean = true,
-    val seekSensitivity: Int = 2, // 1=بطيء، 2=متوسط، 3=سريع
 
     // Library
     val hiddenFolders: Set<String> = emptySet(),
@@ -89,6 +88,9 @@ data class AppSettings(
     val minVideoDurationSec: Int = 0,
     val defaultTab: LibraryTab = LibraryTab.SERIES,
 
+    // Root (optional)
+    val rootEnabled: Boolean = false,
+
     // Appearance
     val amoledDark: Boolean = true,
     val showThumbnails: Boolean = true,
@@ -98,7 +100,7 @@ data class AppSettings(
 ) {
     fun toJson(): String {
         val obj = JSONObject()
-        obj.put("version", 2)
+        obj.put("version", 3)
         obj.put("autoResume", autoResume)
         obj.put("defaultSpeed", defaultSpeed.toDouble())
         obj.put("longPressSpeed", longPressSpeed.toDouble())
@@ -127,7 +129,6 @@ data class AppSettings(
         obj.put("gestureDoubleTap", gestureDoubleTap)
         obj.put("gestureLongPressSpeed", gestureLongPressSpeed)
         obj.put("gesturePinchZoom", gesturePinchZoom)
-        obj.put("seekSensitivity", seekSensitivity)
 
         obj.put("hiddenFolders", JSONArray(hiddenFolders.toList()))
         obj.put("lockedFolders", JSONArray(lockedFolders.toList()))
@@ -136,6 +137,7 @@ data class AppSettings(
         obj.put("autoGroupSeries", autoGroupSeries)
         obj.put("minVideoDurationSec", minVideoDurationSec)
         obj.put("defaultTab", defaultTab.name)
+        obj.put("rootEnabled", rootEnabled)
 
         obj.put("amoledDark", amoledDark)
         obj.put("showThumbnails", showThumbnails)
@@ -201,7 +203,6 @@ data class AppSettings(
                 gestureDoubleTap = obj.optBoolean("gestureDoubleTap", true),
                 gestureLongPressSpeed = obj.optBoolean("gestureLongPressSpeed", true),
                 gesturePinchZoom = obj.optBoolean("gesturePinchZoom", true),
-                seekSensitivity = obj.optInt("seekSensitivity", 2).coerceIn(1, 3),
 
                 hiddenFolders = hidden,
                 lockedFolders = locked,
@@ -210,6 +211,7 @@ data class AppSettings(
                 autoGroupSeries = obj.optBoolean("autoGroupSeries", true),
                 minVideoDurationSec = obj.optInt("minVideoDurationSec", 0).coerceIn(0, 300),
                 defaultTab = enumOrDefault(obj.optString("defaultTab"), LibraryTab.SERIES),
+                rootEnabled = obj.optBoolean("rootEnabled", false),
 
                 amoledDark = obj.optBoolean("amoledDark", true),
                 showThumbnails = obj.optBoolean("showThumbnails", true),

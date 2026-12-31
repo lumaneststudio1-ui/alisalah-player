@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.alisalah.player.PlayerApplication
 import com.alisalah.player.data.settings.DecoderMode
 import com.alisalah.player.media.MediaItemModel
+import com.alisalah.player.root.RootMediaCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,7 +126,13 @@ object PlayerHolder {
         _isBackgroundMode.value = enabled
     }
 
-    fun buildMediaItem(item: MediaItemModel): MediaItem {
+    suspend fun buildMediaItem(context: Context, item: MediaItemModel): MediaItem {
+        val playableUri = if (item.isRootFile) {
+            val cached = RootMediaCache.prepare(context.applicationContext, item)
+            if (cached != null) Uri.fromFile(cached) else Uri.parse(item.uri)
+        } else {
+            Uri.parse(item.uri)
+        }
         val metadata = MediaMetadata.Builder()
             .setTitle(item.titleWithoutExt.ifBlank { item.displayName })
             .setSubtitle(item.parsedSeriesName ?: item.folderName)
@@ -133,7 +140,7 @@ object PlayerHolder {
             .build()
 
         return MediaItem.Builder()
-            .setUri(Uri.parse(item.uri))
+            .setUri(playableUri)
             .setMediaId(item.uri)
             .setMediaMetadata(metadata)
             .build()

@@ -1,0 +1,113 @@
+package com.alisalah.player.root
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+import java.util.concurrent.TimeUnit
+
+/**
+ * غلاف بسيط لتنفيذ أوامر الروت عبر `su` مع سقوط آمن إلى الوضع العادي عند الفشل.
+ */
+object RootShell {
+    data class ExecResult(val exitCode: Int, val stdout: String, val stderr: String)
+
+    /** يطلب صلاحية الروت ويتحقق منها فعلياً؛ لا يُستدعى إلا عند تفعيل وضع الروت من الإعدادات. */
+    suspend fun requestRoot(): Boolean = withContext(Dispatchers.IO) {
+        val result = run("id", 8_000L)
+        result.exitCode == 0 && result.stdout.contains("uid=0")
+    }
+
+    fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    fun run(command: String, timeoutMs: Long = 20_000L): ExecResult {
+        return try {
+            val process = ProcessBuilder("su", "-c", command).start()
+            runCatching { process.outputStream.close() }
+            val out = StringBuilder()
+            val err = StringBuilder()
+            val outThread = Thread { drain(process.inputStream, out) }
+            val errThread = Thread { drain(process.errorStream, err) }
+            outThread.start()
+            errThread.start()
+            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) runCatching { process.destroy() }
+            outThread.join(1_500L)
+            errThread.join(1_500L)
+            val exit = if (finished) runCatching { process.exitValue() }.getOrDefault(-1) else -1
+            ExecResult(
+                exitCode = exit,
+                stdout = synchronized(out) { out.toString() },
+                stderr = synchronized(err) { err.toString() }
+            )
+        } catch (t: Throwable) {
+            ExecResult(-1, "", t.message ?: "su unavailable")
+        }
+    }
+
+    private fun drain(stream: InputStream, into: StringBuilder) {
+        runCatching {
+            stream.bufferedReader().use { reader ->
+                val buffer = CharArray(8192)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    synchronized(into) { into.append(buffer, 0, count) }
+                }
+            }
+        }
+    }
+
+    /** حذف مباشر للملف عبر الروت مع التحقق من اختفائه. */
+    suspend fun deleteFile(path: String): Boolean = withContext(Dispatchers.IO) {
+        val quoted = shellQuote(path)
+        run("rm -f -- $quoted && [ ! -e $quoted ]", 15_000L).exitCode == 0
+    }
+
+    /** نسخ ملف لا يستطيع التطبيق قراءته إلى ملف محلي (كاش) عبر الروت. */
+    suspend fun copyFileTo(sourcePath: String, destination: File): Boolean = withContext(Dispatchers.IO) {
+        val parent = destination.parentFile ?: return@withContext false
+        if (!parent.exists()) parent.mkdirs()
+        val temp = File(parent, destination.name + ".part")
+        var proc: Process? = null
+        try {
+            temp.delete()
+            val process = ProcessBuilder("su", "-c", "cat -- " + shellQuote(sourcePath)).start()
+            proc = process
+            runCatching { process.outputStream.close() }
+            val copyThread = Thread {
+                runCatching {
+                    process.inputStream.use { input ->
+                        temp.outputStream().use { output ->
+                            input.copyTo(output, 64 * 1024)
+                        }
+                    }
+                }
+            }
+            val errThread = Thread {
+                runCatching { process.errorStream.use { it.readBytes() } }
+            }
+            copyThread.start()
+            errThread.start()
+            val finished = process.waitFor(15, TimeUnit.MINUTES)
+            if (!finished) runCatching { process.destroy() }
+            copyThread.join(5_000L)
+            errThread.join(1_000L)
+            val exit = if (finished) runCatching { process.exitValue() }.getOrDefault(-1) else -1
+            if (exit != 0 || !temp.exists() || temp.length() <= 0L) {
+                temp.delete()
+                return@withContext false
+            }
+            if (destination.exists()) destination.delete()
+            if (!temp.renameTo(destination)) {
+                runCatching { temp.copyTo(destination, overwrite = true) }
+                temp.delete()
+            }
+            destination.exists() && destination.length() > 0L
+        } catch (t: Throwable) {
+            runCatching { temp.delete() }
+            runCatching { proc?.destroy() }
+            false
+        }
+    }
+}

@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +67,9 @@ import com.alisalah.player.data.settings.DecoderMode
 import com.alisalah.player.data.settings.EqPreset
 import com.alisalah.player.data.settings.OrientationSetting
 import com.alisalah.player.data.settings.ResizeModeSetting
+import com.alisalah.player.root.RootShell
 import com.alisalah.player.ui.util.FormatUtils
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,10 +84,12 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showHiddenDialog by remember { mutableStateOf(false) }
     var showLockedDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var rootBusy by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -240,7 +245,7 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSection("إيماءات MX Player", Icons.Default.TouchApp) {
+                SettingsSection("التحكم بالإيماءات", Icons.Default.TouchApp) {
                     SwitchRow("السحب يسار للسطوع", settings.gestureBrightness) {
                         onUpdate { s -> s.copy(gestureBrightness = it) }
                     }
@@ -259,18 +264,6 @@ fun SettingsScreen(
                     SwitchRow("القرص للتكبير والملاءمة", settings.gesturePinchZoom) {
                         onUpdate { s -> s.copy(gesturePinchZoom = it) }
                     }
-                    ChoiceChipRow(
-                        title = "حساسية السحب للتقديم",
-                        options = listOf(1, 2, 3),
-                        selected = settings.seekSensitivity,
-                        label = {
-                            when (it) {
-                                1 -> "هادئ"
-                                3 -> "سريع"
-                                else -> "متوسط"
-                            }
-                        }
-                    ) { onUpdate { s -> s.copy(seekSensitivity = it) } }
                 }
             }
 
@@ -304,6 +297,44 @@ fun SettingsScreen(
                         subtitle = "${settings.lockedFolders.size} مجلد محمي (بصمة / رمز الجهاز)",
                         icon = Icons.Default.Lock
                     ) { showLockedDialog = true }
+                }
+            }
+
+            item {
+                SettingsSection("وضع الروت (اختياري)", Icons.Default.Lock) {
+                    SwitchRow(
+                        title = if (rootBusy) "جارٍ التحقق من صلاحية الروت..." else "تفعيل وضع الروت",
+                        checked = settings.rootEnabled,
+                        onCheckedChange = { enable ->
+                            if (!rootBusy) {
+                                if (!enable) {
+                                    onUpdate { it.copy(rootEnabled = false) }
+                                    Toast.makeText(context, "تم إيقاف وضع الروت", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    rootBusy = true
+                                    scope.launch {
+                                        val granted = RootShell.requestRoot()
+                                        rootBusy = false
+                                        if (granted) {
+                                            onUpdate { it.copy(rootEnabled = true) }
+                                            Toast.makeText(context, "تم تفعيل وضع الروت", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                "تعذّر الحصول على صلاحية الروت — سيبقى الوضع العادي",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    )
+                    Text(
+                        "يعرض مجلدات Android/data وAndroid/obb والمجلدات المخفية ويشغّل ملفاتها ويحذفها مباشرة. يتطلب صلاحية Root من KernelSU، وعند رفضها يعمل التطبيق بالوضع العادي.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
