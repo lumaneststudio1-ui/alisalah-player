@@ -2,8 +2,10 @@ package com.alisalah.player.ui.theme
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -169,7 +171,7 @@ fun OneUiIconBadge(
 }
 
 /** بطاقة One UI كبيرة الزوايا بدون ظل (سطح أبيض في الفاتح ورمادي داكن في الداكن). */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OneUiCard(
     modifier: Modifier = Modifier,
