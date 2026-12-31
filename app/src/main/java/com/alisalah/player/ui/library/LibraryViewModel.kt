@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alisalah.player.PlayerApplication
 import com.alisalah.player.data.db.PlaybackHistoryEntity
+import com.alisalah.player.data.settings.FolderAccess
 import com.alisalah.player.data.settings.LibraryTab
 import com.alisalah.player.data.settings.SortField
 import com.alisalah.player.media.FolderGroup
@@ -32,7 +33,9 @@ data class LibraryUiState(
     val allAudio: List<MediaItemModel> = emptyList(),
     val sortField: SortField = SortField.NAME,
     val sortAscending: Boolean = true,
-    val totalHiddenCount: Int = 0
+    val totalHiddenCount: Int = 0,
+    val lockedFolders: Set<String> = emptySet(),
+    val unlockedFolders: Set<String> = emptySet()
 )
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,39 +50,62 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val searchQuery = MutableStateFlow("")
     private val activeFolderPath = MutableStateFlow<String?>(null)
     private val activeSeriesKey = MutableStateFlow<String?>(null)
+    private val unlockedFolders = MutableStateFlow<Set<String>>(emptySet())
+
+    private val navFilter = combine(
+        isLoading,
+        selectedTab,
+        searchQuery,
+        activeFolderPath,
+        combine(activeSeriesKey, unlockedFolders) { series, unlocked -> series to unlocked }
+    ) { loading, tab, query, folder, seriesAndUnlocked ->
+        NavFilter(
+            loading = loading,
+            tab = tab,
+            query = query,
+            folderPath = folder,
+            seriesKey = seriesAndUnlocked.first,
+            unlockedFolders = seriesAndUnlocked.second
+        )
+    }
 
     val uiState: StateFlow<LibraryUiState> = combine(
         rawVideos,
         rawAudio,
         historyDao.observeAll(),
         app.settings.settings,
-        combine(isLoading, selectedTab, searchQuery, activeFolderPath, activeSeriesKey) { loading, tab, query, folder, series ->
-            NavFilter(loading, tab, query, folder, series)
-        }
+        navFilter
     ) { videos, audio, historyList, settings, nav ->
         val historyMap: Map<String, PlaybackHistoryEntity> = historyList.associateBy { it.uri }
         val minDurMs = settings.minVideoDurationSec * 1000L
         val q = nav.query.trim().lowercase()
+        val hidden = settings.hiddenFolders
+        val locked = settings.lockedFolders
+        val unlocked = nav.unlockedFolders
 
-        val filteredVideos = videos
-            .filter { it.folderPath !in settings.hiddenFolders && it.durationMs >= minDurMs }
+        val allVideosDecorated = videos
+            .filter { FolderAccess.isFolderListed(it.folderPath, hidden) && it.durationMs >= minDurMs }
             .map { it.copy(history = historyMap[it.uri]) }
+        val accessibleVideos = allVideosDecorated
+            .filter { FolderAccess.isContentAccessible(it.folderPath, hidden, locked, unlocked) }
 
-        val filteredAudio = audio
-            .filter { it.folderPath !in settings.hiddenFolders }
+        val allAudioDecorated = audio
+            .filter { FolderAccess.isFolderListed(it.folderPath, hidden) }
             .map { it.copy(history = historyMap[it.uri]) }
+        val accessibleAudio = allAudioDecorated
+            .filter { FolderAccess.isContentAccessible(it.folderPath, hidden, locked, unlocked) }
 
         val sortComparator = buildComparator(settings.sortField, settings.sortAscending)
 
-        val searchedVideos = if (q.isEmpty()) filteredVideos else {
-            filteredVideos.filter {
+        val searchedVideos = if (q.isEmpty()) accessibleVideos else {
+            accessibleVideos.filter {
                 it.displayName.lowercase().contains(q) ||
                     it.folderName.lowercase().contains(q) ||
                     (it.parsedSeriesName?.lowercase()?.contains(q) == true)
             }
         }
-        val searchedAudio = if (q.isEmpty()) filteredAudio else {
-            filteredAudio.filter {
+        val searchedAudio = if (q.isEmpty()) accessibleAudio else {
+            accessibleAudio.filter {
                 it.displayName.lowercase().contains(q) || it.folderName.lowercase().contains(q)
             }
         }
@@ -87,7 +113,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val sortedVideos = searchedVideos.sortedWith(sortComparator)
         val sortedAudio = searchedAudio.sortedWith(sortComparator)
 
-        val folders = filteredVideos
+        val folders = allVideosDecorated
             .groupBy { it.folderPath }
             .map { (path, items) ->
                 val sortedItems = items.sortedWith(sortComparator)
@@ -110,19 +136,23 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             )
 
         val series = if (settings.autoGroupSeries) {
-            SeriesParser.buildSeriesGroups(filteredVideos)
+            SeriesParser.buildSeriesGroups(accessibleVideos)
                 .filter { q.isEmpty() || it.title.lowercase().contains(q) || it.episodes.any { ep -> ep.displayName.lowercase().contains(q) } }
         } else {
             emptyList()
         }
 
-        val byUri = (filteredVideos + filteredAudio).associateBy { it.uri }
+        val byUri = (accessibleVideos + accessibleAudio).associateBy { it.uri }
         val continueList = historyList
             .filter { !it.watched && it.positionMs > 3000L }
             .mapNotNull { h -> byUri[h.uri]?.copy(history = h) }
             .take(15)
 
-        val openFolder = nav.folderPath?.let { path -> folders.firstOrNull { it.folderPath == path } }
+        val openFolder = nav.folderPath?.let { path ->
+            if (FolderAccess.isContentAccessible(path, hidden, locked, unlocked)) {
+                folders.firstOrNull { it.folderPath == path }
+            } else null
+        }
         val openSeries = nav.seriesKey?.let { key -> series.firstOrNull { it.key == key } }
 
         LibraryUiState(
@@ -138,7 +168,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             allAudio = sortedAudio,
             sortField = settings.sortField,
             sortAscending = settings.sortAscending,
-            totalHiddenCount = settings.hiddenFolders.size
+            totalHiddenCount = settings.hiddenFolders.size,
+            lockedFolders = locked,
+            unlockedFolders = unlocked
         )
     }.stateIn(
         scope = viewModelScope,
@@ -161,6 +193,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         selectedTab.value = tab
         activeFolderPath.value = null
         activeSeriesKey.value = null
+        unlockedFolders.value = emptySet()
     }
 
     fun updateSearch(query: String) {
@@ -169,6 +202,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun openFolder(folder: FolderGroup) {
         activeFolderPath.value = folder.folderPath
+        activeSeriesKey.value = null
+    }
+
+    /** يُستدعى بعد نجاح التحقق من هوية الجهاز لفتح مجلد محمي خلال الجلسة الحالية. */
+    fun openUnlockedFolder(path: String) {
+        unlockedFolders.value = unlockedFolders.value + path
+        activeFolderPath.value = path
         activeSeriesKey.value = null
     }
 
@@ -182,7 +222,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             activeSeriesKey.value = null
             return true
         }
-        if (activeFolderPath.value != null) {
+        activeFolderPath.value?.let { path ->
+            // عند الخروج من المجلد المحمي يُقفل مرة أخرى فوراً
+            unlockedFolders.value = unlockedFolders.value - path
             activeFolderPath.value = null
             return true
         }
@@ -191,6 +233,29 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             return true
         }
         return false
+    }
+
+    /** قفل مجلد (يتطلب التحقق فقط عند فتحه أو إلغاء حمايته). */
+    fun lockFolder(path: String) {
+        app.settings.update { it.copy(lockedFolders = it.lockedFolders + path) }
+        unlockedFolders.value = unlockedFolders.value - path
+        if (activeFolderPath.value == path) activeFolderPath.value = null
+        val key = activeSeriesKey.value
+        if (key != null && key.startsWith("$path|")) activeSeriesKey.value = null
+    }
+
+    /** إزالة الحماية نهائياً (يُستدعى بعد التحقق من الهوية). */
+    fun removeFolderLock(path: String) {
+        app.settings.update { it.copy(lockedFolders = it.lockedFolders - path) }
+    }
+
+    /** إعادة قفل كل المجلدات المحمية (عند مغادرة التطبيق). */
+    fun relockAll() {
+        unlockedFolders.value = emptySet()
+        val path = activeFolderPath.value
+        if (path != null && path in app.settings.current.lockedFolders) {
+            activeFolderPath.value = null
+        }
     }
 
     fun toggleWatched(item: MediaItemModel) {
@@ -206,7 +271,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     durationMs = item.durationMs,
                     watched = newWatched,
                     lastPlayedAt = existing?.lastPlayedAt ?: System.currentTimeMillis(),
-                    subtitleUri = existing?.subtitleUri,
                     audioLanguage = existing?.audioLanguage,
                     playbackSpeed = existing?.playbackSpeed ?: 1.0f,
                     isAudio = item.isAudio
@@ -249,6 +313,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val tab: LibraryTab,
         val query: String,
         val folderPath: String?,
-        val seriesKey: String?
+        val seriesKey: String?,
+        val unlockedFolders: Set<String>
     )
 }

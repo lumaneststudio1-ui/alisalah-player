@@ -81,6 +81,5 @@ data class TrackOption(
     val label: String,
     val language: String?,
     val mimeType: String?,
-    val isSelected: Boolean,
-    val isExternal: Boolean = false
+    val isSelected: Boolean
 )

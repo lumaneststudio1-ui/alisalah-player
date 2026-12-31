@@ -71,17 +71,6 @@ data class AppSettings(
     val rememberBoostVolume: Boolean = false,
     val lastVolumePercent: Int = 100,
 
-    // Subtitles
-    val subtitleEnabled: Boolean = true,
-    val subtitleFontSizeSp: Float = 22f,
-    val subtitleTextColor: Long = 0xFFFFFFFFL,
-    val subtitleBgOpacity: Int = 45,
-    val subtitleBottomPaddingDp: Int = 36,
-    val subtitleBold: Boolean = true,
-    val subtitleShadow: Boolean = true,
-    val subtitleRtlFix: Boolean = true,
-    val subtitleAutoLoadExternal: Boolean = true,
-
     // Gestures
     val gestureBrightness: Boolean = true,
     val gestureVolume: Boolean = true,
@@ -93,6 +82,7 @@ data class AppSettings(
 
     // Library
     val hiddenFolders: Set<String> = emptySet(),
+    val lockedFolders: Set<String> = emptySet(),
     val sortField: SortField = SortField.NAME,
     val sortAscending: Boolean = true,
     val autoGroupSeries: Boolean = true,
@@ -108,7 +98,7 @@ data class AppSettings(
 ) {
     fun toJson(): String {
         val obj = JSONObject()
-        obj.put("version", 1)
+        obj.put("version", 2)
         obj.put("autoResume", autoResume)
         obj.put("defaultSpeed", defaultSpeed.toDouble())
         obj.put("longPressSpeed", longPressSpeed.toDouble())
@@ -131,16 +121,6 @@ data class AppSettings(
         obj.put("rememberBoostVolume", rememberBoostVolume)
         obj.put("lastVolumePercent", lastVolumePercent)
 
-        obj.put("subtitleEnabled", subtitleEnabled)
-        obj.put("subtitleFontSizeSp", subtitleFontSizeSp.toDouble())
-        obj.put("subtitleTextColor", subtitleTextColor)
-        obj.put("subtitleBgOpacity", subtitleBgOpacity)
-        obj.put("subtitleBottomPaddingDp", subtitleBottomPaddingDp)
-        obj.put("subtitleBold", subtitleBold)
-        obj.put("subtitleShadow", subtitleShadow)
-        obj.put("subtitleRtlFix", subtitleRtlFix)
-        obj.put("subtitleAutoLoadExternal", subtitleAutoLoadExternal)
-
         obj.put("gestureBrightness", gestureBrightness)
         obj.put("gestureVolume", gestureVolume)
         obj.put("gestureSeek", gestureSeek)
@@ -150,6 +130,7 @@ data class AppSettings(
         obj.put("seekSensitivity", seekSensitivity)
 
         obj.put("hiddenFolders", JSONArray(hiddenFolders.toList()))
+        obj.put("lockedFolders", JSONArray(lockedFolders.toList()))
         obj.put("sortField", sortField.name)
         obj.put("sortAscending", sortAscending)
         obj.put("autoGroupSeries", autoGroupSeries)
@@ -182,6 +163,15 @@ data class AppSettings(
                     }
                 }
             }
+            val lockedArr = obj.optJSONArray("lockedFolders")
+            val locked = buildSet {
+                if (lockedArr != null) {
+                    for (i in 0 until lockedArr.length()) {
+                        val path = lockedArr.optString(i, "")
+                        if (path.isNotBlank()) add(path)
+                    }
+                }
+            }
             return AppSettings(
                 autoResume = obj.optBoolean("autoResume", true),
                 defaultSpeed = obj.optDouble("defaultSpeed", 1.0).toFloat().coerceIn(0.25f, 3.0f),
@@ -205,16 +195,6 @@ data class AppSettings(
                 rememberBoostVolume = obj.optBoolean("rememberBoostVolume", false),
                 lastVolumePercent = obj.optInt("lastVolumePercent", 100).coerceIn(0, 200),
 
-                subtitleEnabled = obj.optBoolean("subtitleEnabled", true),
-                subtitleFontSizeSp = obj.optDouble("subtitleFontSizeSp", 22.0).toFloat().coerceIn(12f, 40f),
-                subtitleTextColor = obj.optLong("subtitleTextColor", 0xFFFFFFFFL),
-                subtitleBgOpacity = obj.optInt("subtitleBgOpacity", 45).coerceIn(0, 100),
-                subtitleBottomPaddingDp = obj.optInt("subtitleBottomPaddingDp", 36).coerceIn(8, 120),
-                subtitleBold = obj.optBoolean("subtitleBold", true),
-                subtitleShadow = obj.optBoolean("subtitleShadow", true),
-                subtitleRtlFix = obj.optBoolean("subtitleRtlFix", true),
-                subtitleAutoLoadExternal = obj.optBoolean("subtitleAutoLoadExternal", true),
-
                 gestureBrightness = obj.optBoolean("gestureBrightness", true),
                 gestureVolume = obj.optBoolean("gestureVolume", true),
                 gestureSeek = obj.optBoolean("gestureSeek", true),
@@ -224,6 +204,7 @@ data class AppSettings(
                 seekSensitivity = obj.optInt("seekSensitivity", 2).coerceIn(1, 3),
 
                 hiddenFolders = hidden,
+                lockedFolders = locked,
                 sortField = enumOrDefault(obj.optString("sortField"), SortField.NAME),
                 sortAscending = obj.optBoolean("sortAscending", true),
                 autoGroupSeries = obj.optBoolean("autoGroupSeries", true),

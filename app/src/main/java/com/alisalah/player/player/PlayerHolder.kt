@@ -7,7 +7,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -62,7 +61,12 @@ object PlayerHolder {
         existing?.release()
         audioEffects.release()
 
-        val selector = DefaultTrackSelector(context.applicationContext)
+        val selector = DefaultTrackSelector(context.applicationContext).apply {
+            // الترجمة أُزيلت من التطبيق: تعطيل أي مسارات نصية مدمجة نهائياً
+            parameters = parameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
         val renderersFactory = DefaultRenderersFactory(context.applicationContext).apply {
             val extMode = when (desiredMode) {
                 DecoderMode.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
@@ -121,39 +125,18 @@ object PlayerHolder {
         _isBackgroundMode.value = enabled
     }
 
-    fun buildMediaItem(item: MediaItemModel, externalSubtitleUri: Uri? = null): MediaItem {
+    fun buildMediaItem(item: MediaItemModel): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle(item.titleWithoutExt.ifBlank { item.displayName })
             .setSubtitle(item.parsedSeriesName ?: item.folderName)
             .setArtist(item.parsedSeriesName ?: item.folderName)
             .build()
 
-        val builder = MediaItem.Builder()
+        return MediaItem.Builder()
             .setUri(Uri.parse(item.uri))
             .setMediaId(item.uri)
             .setMediaMetadata(metadata)
-
-        if (externalSubtitleUri != null) {
-            val subMime = guessSubtitleMime(externalSubtitleUri.toString())
-            val subConfig = MediaItem.SubtitleConfiguration.Builder(externalSubtitleUri)
-                .setMimeType(subMime)
-                .setLanguage("ar")
-                .setLabel("ترجمة خارجية")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-            builder.setSubtitleConfigurations(listOf(subConfig))
-        }
-
-        return builder.build()
-    }
-
-    fun guessSubtitleMime(uriString: String): String {
-        val lower = uriString.lowercase()
-        return when {
-            lower.endsWith(".vtt") -> MimeTypes.TEXT_VTT
-            lower.endsWith(".ass") || lower.endsWith(".ssa") -> MimeTypes.TEXT_SSA
-            else -> MimeTypes.APPLICATION_SUBRIP
-        }
+            .build()
     }
 
     fun releaseAll() {

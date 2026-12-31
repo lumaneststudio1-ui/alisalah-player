@@ -31,15 +31,19 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -109,6 +114,11 @@ fun LibraryScreen(
     onToggleWatched: (MediaItemModel) -> Unit,
     onResetProgress: (MediaItemModel) -> Unit,
     onHideFolder: (String) -> Unit,
+    onOpenLockedFolder: (FolderGroup) -> Unit,
+    onLockFolder: (String) -> Unit,
+    onRequestRemoveFolderLock: (String) -> Unit,
+    onShareItem: (MediaItemModel) -> Unit,
+    onDeleteItem: (MediaItemModel) -> Unit,
     onUpdateSort: (SortField, Boolean) -> Unit,
     onOpenExternalFile: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -116,6 +126,7 @@ fun LibraryScreen(
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<MediaItemModel?>(null) }
 
     val inDetail = state.activeFolder != null || state.activeSeries != null
     val topTitle = when {
@@ -426,7 +437,9 @@ fun LibraryScreen(
                                 settings = settings,
                                 onClick = { onPlayQueue(series.episodes, idx) },
                                 onToggleWatched = { onToggleWatched(item) },
-                                onResetProgress = { onResetProgress(item) }
+                                onResetProgress = { onResetProgress(item) },
+                                onShare = { onShareItem(item) },
+                                onDelete = { deleteTarget = item }
                             )
                         }
                     }
@@ -444,7 +457,9 @@ fun LibraryScreen(
                                 settings = settings,
                                 onClick = { onPlayQueue(folder.items, idx) },
                                 onToggleWatched = { onToggleWatched(item) },
-                                onResetProgress = { onResetProgress(item) }
+                                onResetProgress = { onResetProgress(item) },
+                                onShare = { onShareItem(item) },
+                                onDelete = { deleteTarget = item }
                             )
                         }
                     }
@@ -516,9 +531,15 @@ fun LibraryScreen(
                                     item { EmptyStateBox("لا توجد مجلدات فيديو") }
                                 } else {
                                     items(state.folderGroups, key = { it.folderPath }) { folder ->
+                                        val locked = folder.folderPath in state.lockedFolders
                                         FolderCard(
                                             folder = folder,
-                                            onClick = { onOpenFolder(folder) },
+                                            isLocked = locked,
+                                            onClick = {
+                                                if (locked) onOpenLockedFolder(folder) else onOpenFolder(folder)
+                                            },
+                                            onLock = { onLockFolder(folder.folderPath) },
+                                            onRemoveLock = { onRequestRemoveFolderLock(folder.folderPath) },
                                             onHide = { onHideFolder(folder.folderPath) }
                                         )
                                     }
@@ -536,7 +557,9 @@ fun LibraryScreen(
                                                 settings = settings,
                                                 onClick = { onPlayQueue(state.allVideos, idx) },
                                                 onToggleWatched = { onToggleWatched(item) },
-                                                onResetProgress = { onResetProgress(item) }
+                                                onResetProgress = { onResetProgress(item) },
+                                                onShare = { onShareItem(item) },
+                                                onDelete = { deleteTarget = item }
                                             )
                                         }
                                     }
@@ -554,7 +577,9 @@ fun LibraryScreen(
                                                 settings = settings,
                                                 onClick = { onPlayQueue(state.allAudio, idx) },
                                                 onToggleWatched = { onToggleWatched(item) },
-                                                onResetProgress = { onResetProgress(item) }
+                                                onResetProgress = { onResetProgress(item) },
+                                                onShare = { onShareItem(item) },
+                                                onDelete = { deleteTarget = item }
                                             )
                                         }
                                     }
@@ -565,6 +590,23 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("حذف الملف؟") },
+            text = { Text("سيتم حذف «${target.displayName}» من الجهاز نهائياً.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteItem(target)
+                    deleteTarget = null
+                }) { Text("حذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("إلغاء") }
+            }
+        )
     }
 }
 
@@ -739,7 +781,10 @@ private fun SeriesCard(
 @Composable
 private fun FolderCard(
     folder: FolderGroup,
+    isLocked: Boolean,
     onClick: () -> Unit,
+    onLock: () -> Unit,
+    onRemoveLock: () -> Unit,
     onHide: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -768,10 +813,10 @@ private fun FolderCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.Folder,
+                    if (isLocked) Icons.Default.Lock else Icons.Default.Folder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(if (isLocked) 24.dp else 26.dp)
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -785,9 +830,12 @@ private fun FolderCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "${folder.items.size} فيديو • ${FormatUtils.formatDuration(folder.totalDurationMs)} • مُشاهَد ${folder.watchedCount}",
+                    if (isLocked) "${folder.items.size} فيديو • مجلد محمي (بصمة / رمز الجهاز)"
+                    else "${folder.items.size} فيديو • ${FormatUtils.formatDuration(folder.totalDurationMs)} • مُشاهَد ${folder.watchedCount}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Box {
@@ -795,6 +843,25 @@ private fun FolderCard(
                     Icon(Icons.Default.MoreVert, contentDescription = "خيارات")
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (isLocked) {
+                        DropdownMenuItem(
+                            text = { Text("إلغاء حماية المجلد") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onRemoveLock()
+                            }
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("قفل المجلد (بصمة / رمز)") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onLock()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("إخفاء المجلد من المكتبة") },
                         leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null) },
@@ -815,7 +882,9 @@ private fun MediaRowCard(
     settings: AppSettings,
     onClick: () -> Unit,
     onToggleWatched: () -> Unit,
-    onResetProgress: () -> Unit
+    onResetProgress: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val displayTitle = if (settings.showFileExtension) item.displayName else item.titleWithoutExt
@@ -966,6 +1035,28 @@ private fun MediaRowCard(
                             }
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("مشاركة") },
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onShare()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("حذف الملف", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        }
+                    )
                 }
             }
         }

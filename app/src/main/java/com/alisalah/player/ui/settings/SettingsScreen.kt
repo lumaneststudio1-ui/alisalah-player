@@ -3,10 +3,8 @@ package com.alisalah.player.ui.settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,7 +29,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VideoSettings
 import androidx.compose.material3.AlertDialog
@@ -58,7 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -81,10 +77,12 @@ fun SettingsScreen(
     onImportJson: (String) -> Result<AppSettings>,
     onResetSettings: () -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveFolderLock: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     var showHiddenDialog by remember { mutableStateOf(false) }
+    var showLockedDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
 
@@ -119,13 +117,6 @@ fun SettingsScreen(
             }
         }
     }
-
-    val subtitleColors = listOf(
-        0xFFFFFFFFL to Color(0xFFFFFFFF),
-        0xFFD4D4D8L to Color(0xFFD4D4D8),
-        0xFFF3EFE0L to Color(0xFFF3EFE0),
-        0xFFF2D45CL to Color(0xFFF2D45C)
-    )
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -249,74 +240,6 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsSection("الترجمة العربية", Icons.Default.Subtitles) {
-                    SwitchRow("تفعيل الترجمة افتراضياً", settings.subtitleEnabled) {
-                        onUpdate { s -> s.copy(subtitleEnabled = it) }
-                    }
-                    SwitchRow("تحميل ملف الترجمة بجانب الفيديو تلقائياً", settings.subtitleAutoLoadExternal) {
-                        onUpdate { s -> s.copy(subtitleAutoLoadExternal = it) }
-                    }
-                    SwitchRow("خط عريض", settings.subtitleBold) {
-                        onUpdate { s -> s.copy(subtitleBold = it) }
-                    }
-                    SwitchRow("ظل خلف الحروف", settings.subtitleShadow) {
-                        onUpdate { s -> s.copy(subtitleShadow = it) }
-                    }
-                    SliderRow(
-                        title = "حجم الخط",
-                        valueText = "${settings.subtitleFontSizeSp.toInt()} sp",
-                        value = settings.subtitleFontSizeSp,
-                        range = 14f..36f,
-                        steps = 21
-                    ) { onUpdate { s -> s.copy(subtitleFontSizeSp = it) } }
-                    SliderRow(
-                        title = "شفافية خلفية الترجمة",
-                        valueText = "${settings.subtitleBgOpacity}%",
-                        value = settings.subtitleBgOpacity.toFloat(),
-                        range = 0f..100f,
-                        steps = 19
-                    ) { onUpdate { s -> s.copy(subtitleBgOpacity = it.toInt()) } }
-                    SliderRow(
-                        title = "الارتفاع من أسفل الشاشة",
-                        valueText = "${settings.subtitleBottomPaddingDp} dp",
-                        value = settings.subtitleBottomPaddingDp.toFloat(),
-                        range = 8f..100f,
-                        steps = 22
-                    ) { onUpdate { s -> s.copy(subtitleBottomPaddingDp = it.toInt()) } }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("لون النص", style = MaterialTheme.typography.bodyMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            subtitleColors.forEach { (hex, color) ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .clickable { onUpdate { s -> s.copy(subtitleTextColor = hex) } }
-                                ) {
-                                    if (settings.subtitleTextColor == hex) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.7f))
-                                                .align(Alignment.Center)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
                 SettingsSection("إيماءات MX Player", Icons.Default.TouchApp) {
                     SwitchRow("السحب يسار للسطوع", settings.gestureBrightness) {
                         onUpdate { s -> s.copy(gestureBrightness = it) }
@@ -376,6 +299,11 @@ fun SettingsScreen(
                         subtitle = "${settings.hiddenFolders.size} مجلد مخفي",
                         icon = Icons.Default.FolderOff
                     ) { showHiddenDialog = true }
+                    ActionRow(
+                        title = "المجلدات المحمية",
+                        subtitle = "${settings.lockedFolders.size} مجلد محمي (بصمة / رمز الجهاز)",
+                        icon = Icons.Default.Lock
+                    ) { showLockedDialog = true }
                 }
             }
 
@@ -444,6 +372,40 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showHiddenDialog = false }) { Text("إغلاق") }
+            }
+        )
+    }
+
+    if (showLockedDialog) {
+        AlertDialog(
+            onDismissRequest = { showLockedDialog = false },
+            title = { Text("المجلدات المحمية") },
+            text = {
+                if (settings.lockedFolders.isEmpty()) {
+                    Text("لا توجد مجلدات محمية. افتح تبويب «المجلدات» في المكتبة، اضغط على قائمة المجلد ثم «قفل المجلد».")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        settings.lockedFolders.forEach { path ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    path.substringAfterLast('/').ifBlank { path },
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1
+                                )
+                                TextButton(onClick = { onRemoveFolderLock(path) }) {
+                                    Text("إلغاء الحماية")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLockedDialog = false }) { Text("إغلاق") }
             }
         )
     }

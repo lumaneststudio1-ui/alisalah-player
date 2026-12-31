@@ -187,22 +187,6 @@ class MediaScanner(private val context: Context) {
         result
     }
 
-    suspend fun findMatchingSubtitle(item: MediaItemModel): Uri? = withContext(Dispatchers.IO) {
-        if (item.isAudio || item.folderPath.isBlank()) return@withContext null
-        val subExtensions = listOf("srt", "vtt", "ass", "ssa")
-        val dir = File(item.folderPath)
-        if (!dir.exists() || !dir.isDirectory) return@withContext null
-        val base = item.titleWithoutExt.lowercase()
-        val files = runCatching { dir.listFiles() }.getOrNull() ?: return@withContext null
-        val match = files.firstOrNull { file ->
-            file.isFile &&
-                file.extension.lowercase() in subExtensions &&
-                (file.nameWithoutExtension.equals(item.titleWithoutExt, ignoreCase = true) ||
-                    file.nameWithoutExtension.lowercase().startsWith("$base."))
-        }
-        match?.let { Uri.fromFile(it) }
-    }
-
     private fun extractFolderPath(dataPath: String?, relPath: String?): String {
         if (!dataPath.isNullOrBlank()) {
             val parent = File(dataPath).parent

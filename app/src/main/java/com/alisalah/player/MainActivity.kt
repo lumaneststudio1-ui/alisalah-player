@@ -1,20 +1,26 @@
 package com.alisalah.player
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.PictureInPictureParams
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Rational
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -43,6 +50,7 @@ private enum class AppRoute {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("DEPRECATION")
 class MainActivity : ComponentActivity() {
     private val libraryViewModel: LibraryViewModel by viewModels()
     private val app get() = application as PlayerApplication
@@ -85,6 +93,100 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     openExternalUri(uri)
+                }
+            }
+
+            var pendingAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+            var pendingDelete by remember { mutableStateOf(false) }
+
+            val deviceAuthLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val action = pendingAuthAction
+                pendingAuthAction = null
+                if (result.resultCode == RESULT_OK && action != null) {
+                    action()
+                } else if (result.resultCode != RESULT_OK) {
+                    Toast.makeText(this@MainActivity, "لم يتم التحقق من الهوية", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            val requestDeviceAuth: (() -> Unit) -> Unit = { onVerified ->
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                if (km == null || !km.isDeviceSecure) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "فعّل قفل الشاشة (رمز / نمط / بصمة) أولاً لحماية المجلدات",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    val intent = km.createConfirmDeviceCredentialIntent(
+                        "مجلد محمي",
+                        "أكّد هويتك للمتابعة"
+                    )
+                    if (intent != null) {
+                        pendingAuthAction = onVerified
+                        runCatching { deviceAuthLauncher.launch(intent) }
+                            .onFailure {
+                                pendingAuthAction = null
+                                Toast.makeText(this@MainActivity, "تعذر فتح شاشة التحقق", Toast.LENGTH_SHORT).show()
+                            }
+                    } else {
+                        Toast.makeText(this@MainActivity, "تعذر فتح شاشة التحقق", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            val deleteLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartIntentSenderForResult()
+            ) { result ->
+                if (pendingDelete) {
+                    pendingDelete = false
+                    if (result.resultCode == RESULT_OK) {
+                        Toast.makeText(this@MainActivity, "تم حذف الملف", Toast.LENGTH_SHORT).show()
+                        libraryViewModel.refresh()
+                    }
+                }
+            }
+
+            val deleteItem: (MediaItemModel) -> Unit = { item ->
+                val uri = Uri.parse(item.uri)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching {
+                        val pi = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
+                        pendingDelete = true
+                        deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                    }.onFailure {
+                        pendingDelete = false
+                        Toast.makeText(this@MainActivity, "تعذر حذف الملف", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    lifecycleScope.launch {
+                        val ok = runCatching { contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ok) "تم حذف الملف" else "تعذر حذف الملف",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        if (ok) libraryViewModel.refresh()
+                    }
+                }
+            }
+
+            val shareItem: (MediaItemModel) -> Unit = { item ->
+                runCatching {
+                    val uri = Uri.parse(item.uri)
+                    val mime = item.mimeType.ifBlank { if (item.isAudio) "audio/*" else "video/*" }
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = mime
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, item.displayName)
+                        clipData = ClipData.newRawUri(item.displayName, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(sendIntent, "مشاركة الملف"))
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "تعذرت المشاركة", Toast.LENGTH_SHORT).show()
                 }
             }
 
@@ -141,6 +243,21 @@ class MainActivity : ComponentActivity() {
                             onToggleWatched = libraryViewModel::toggleWatched,
                             onResetProgress = libraryViewModel::resetProgress,
                             onHideFolder = libraryViewModel::hideFolder,
+                            onOpenLockedFolder = { folder ->
+                                requestDeviceAuth { libraryViewModel.openUnlockedFolder(folder.folderPath) }
+                            },
+                            onLockFolder = { path ->
+                                libraryViewModel.lockFolder(path)
+                                Toast.makeText(this@MainActivity, "تم قفل المجلد", Toast.LENGTH_SHORT).show()
+                            },
+                            onRequestRemoveFolderLock = { path ->
+                                requestDeviceAuth {
+                                    libraryViewModel.removeFolderLock(path)
+                                    Toast.makeText(this@MainActivity, "تم إلغاء حماية المجلد", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onShareItem = shareItem,
+                            onDeleteItem = deleteItem,
                             onUpdateSort = libraryViewModel::updateSort,
                             onOpenExternalFile = {
                                 openDocumentLauncher.launch(arrayOf("video/*", "audio/*"))
@@ -186,6 +303,12 @@ class MainActivity : ComponentActivity() {
                             onClearHistory = {
                                 lifecycleScope.launch { app.database.historyDao().clearAll() }
                             },
+                            onRemoveFolderLock = { path ->
+                                requestDeviceAuth {
+                                    libraryViewModel.removeFolderLock(path)
+                                    Toast.makeText(this@MainActivity, "تم إلغاء حماية المجلد", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             onBack = { currentRoute = previousRoute }
                         )
                     }
@@ -212,6 +335,14 @@ class MainActivity : ComponentActivity() {
                     startPlaybackService()
                 }
             }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            // إعادة قفل المجلدات المحمية فور مغادرة التطبيق
+            libraryViewModel.relockAll()
         }
     }
 
