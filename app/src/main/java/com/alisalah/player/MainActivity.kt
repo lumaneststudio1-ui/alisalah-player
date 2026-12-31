@@ -40,6 +40,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import com.alisalah.player.media.FolderGroup
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.player.PlaybackService
 import com.alisalah.player.player.PlayerHolder
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
 
             var pendingAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
             var pendingDelete by remember { mutableStateOf(false) }
+            var pendingFolderDelete by remember { mutableStateOf(false) }
 
             val deviceAuthLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
@@ -162,6 +164,20 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(this@MainActivity, "تم حذف الملف", Toast.LENGTH_SHORT).show()
                         libraryViewModel.refresh()
                     }
+                }
+            }
+
+            val folderDeleteLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartIntentSenderForResult()
+            ) { result ->
+                if (pendingFolderDelete) {
+                    pendingFolderDelete = false
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (result.resultCode == RESULT_OK) "تم حذف المجلد" else "لم يتم حذف جميع الملفات",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (result.resultCode == RESULT_OK) libraryViewModel.refresh()
                 }
             }
 
@@ -267,6 +283,147 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val shareFolder: (FolderGroup) -> Unit = { folder ->
+                val items = folder.items
+                val mime = when {
+                    items.all { it.isAudio } -> "audio/*"
+                    items.none { it.isAudio } -> "video/*"
+                    else -> "*/*"
+                }
+                lifecycleScope.launch {
+                    val uris = ArrayList<Uri>()
+                    for (item in items) {
+                        if (item.isRootFile) {
+                            val cached = RootMediaCache.prepare(this@MainActivity, item)
+                            if (cached != null) {
+                                runCatching {
+                                    uris += FileProvider.getUriForFile(
+                                        this@MainActivity,
+                                        "${this@MainActivity.packageName}.files",
+                                        cached
+                                    )
+                                }
+                            }
+                        } else {
+                            runCatching { uris += Uri.parse(item.uri) }
+                        }
+                    }
+                    if (uris.isEmpty()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "تعذر تجهيز الملفات للمشاركة",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        runCatching {
+                            val clip = ClipData.newRawUri(folder.folderName, uris.first())
+                            for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
+                            val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                type = mime
+                                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                                putExtra(Intent.EXTRA_SUBJECT, folder.folderName)
+                                clipData = clip
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(sendIntent, "مشاركة ${folder.folderName}"))
+                        }.onFailure {
+                            Toast.makeText(this@MainActivity, "تعذرت المشاركة", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+
+            val deleteFolder: (FolderGroup) -> Unit = { folder ->
+                val items = folder.items
+                lifecycleScope.launch {
+                    val fallback = ArrayList<MediaItemModel>()
+                    var deleted = 0
+                    var failedRoot = 0
+                    if (settings.rootEnabled) {
+                        for (item in items) {
+                            val path = item.localPath
+                            if (!path.isNullOrBlank()) {
+                                val ok = RootShell.deleteFile(path)
+                                if (ok) {
+                                    deleted++
+                                    runCatching {
+                                        MediaScannerConnection.scanFile(
+                                            this@MainActivity,
+                                            arrayOf(path),
+                                            null,
+                                            null
+                                        )
+                                    }
+                                } else if (item.isRootFile) {
+                                    failedRoot++
+                                } else {
+                                    fallback += item
+                                }
+                            } else if (item.isRootFile) {
+                                failedRoot++
+                            } else {
+                                fallback += item
+                            }
+                        }
+                        if (failedRoot == 0 && fallback.isEmpty() && deleted > 0) {
+                            runCatching {
+                                RootShell.run("rmdir -- " + RootShell.shellQuote(folder.folderPath), 10_000L)
+                            }
+                        }
+                    } else {
+                        fallback.addAll(items)
+                    }
+
+                    val fallbackUris = fallback.map { Uri.parse(it.uri) }
+                    if (fallbackUris.isNotEmpty()) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            runCatching {
+                                val pi = MediaStore.createDeleteRequest(contentResolver, fallbackUris)
+                                pendingFolderDelete = true
+                                folderDeleteLauncher.launch(
+                                    IntentSenderRequest.Builder(pi.intentSender).build()
+                                )
+                            }.onFailure {
+                                pendingFolderDelete = false
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    if (deleted > 0) "تم حذف $deleted من ${items.size} ملف" else "تعذر حذف المجلد",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (deleted > 0) libraryViewModel.refresh()
+                            }
+                        } else {
+                            var okCount = 0
+                            for (uri in fallbackUris) {
+                                if (runCatching { contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false)) {
+                                    okCount++
+                                }
+                            }
+                            deleted += okCount
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (deleted >= items.size) "تم حذف المجلد" else "تم حذف $deleted من ${items.size} ملف",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            if (deleted > 0) {
+                                delay(300)
+                                libraryViewModel.refresh()
+                            }
+                        }
+                    } else if (deleted > 0) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (failedRoot == 0) "تم حذف المجلد" else "تم حذف $deleted من ${items.size} ملف",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        delay(300)
+                        libraryViewModel.refresh()
+                    } else {
+                        Toast.makeText(this@MainActivity, "تعذر حذف المجلد", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
             LaunchedEffect(hasMediaPermission, settings.rootEnabled) {
                 if (hasMediaPermission) {
                     libraryViewModel.refresh()
@@ -335,6 +492,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onShareItem = shareItem,
                             onDeleteItem = deleteItem,
+                            onShareFolder = shareFolder,
+                            onDeleteFolder = deleteFolder,
                             onUpdateSort = libraryViewModel::updateSort,
                             onOpenExternalFile = {
                                 openDocumentLauncher.launch(arrayOf("video/*", "audio/*"))

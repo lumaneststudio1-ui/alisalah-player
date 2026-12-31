@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -66,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,6 +121,8 @@ fun LibraryScreen(
     onRequestRemoveFolderLock: (String) -> Unit,
     onShareItem: (MediaItemModel) -> Unit,
     onDeleteItem: (MediaItemModel) -> Unit,
+    onShareFolder: (FolderGroup) -> Unit,
+    onDeleteFolder: (FolderGroup) -> Unit,
     onUpdateSort: (SortField, Boolean) -> Unit,
     onOpenExternalFile: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -126,6 +131,19 @@ fun LibraryScreen(
     var searchExpanded by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<MediaItemModel?>(null) }
+    var detailsFolder by remember { mutableStateOf<FolderGroup?>(null) }
+    var deleteFolderTarget by remember { mutableStateOf<FolderGroup?>(null) }
+
+    // حفظ مواضع التمرير حتى لا ترجع القائمة للأعلى عند الخروج من مجلد/مسلسل
+    val rootListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val detailListStates = remember { mutableMapOf<String, LazyListState>() }
+    var lastRootTab by remember { mutableStateOf(state.selectedTab) }
+    LaunchedEffect(state.selectedTab) {
+        if (state.selectedTab != lastRootTab) {
+            lastRootTab = state.selectedTab
+            rootListState.scrollToItem(0)
+        }
+    }
 
     val inDetail = state.activeFolder != null || state.activeSeries != null
     val topTitle = when {
@@ -224,7 +242,9 @@ fun LibraryScreen(
                 state.activeSeries != null -> {
                     val series = state.activeSeries
                     val nextIdx = series.episodes.indexOfFirst { it.uri == series.nextEpisode.uri }.coerceAtLeast(0)
+                    val detailState = detailListStates.getOrPut("series:${series.key}") { LazyListState() }
                     LazyColumn(
+                        state = detailState,
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -292,7 +312,9 @@ fun LibraryScreen(
 
                 state.activeFolder != null -> {
                     val folder = state.activeFolder
+                    val detailState = detailListStates.getOrPut("folder:${folder.folderPath}") { LazyListState() }
                     LazyColumn(
+                        state = detailState,
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -312,6 +334,7 @@ fun LibraryScreen(
 
                 else -> {
                     LazyColumn(
+                        state = rootListState,
                         contentPadding = PaddingValues(top = 6.dp, bottom = 112.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -389,7 +412,10 @@ fun LibraryScreen(
                                                 },
                                                 onLock = { onLockFolder(folder.folderPath) },
                                                 onRemoveLock = { onRequestRemoveFolderLock(folder.folderPath) },
-                                                onHide = { onHideFolder(folder.folderPath) }
+                                                onHide = { onHideFolder(folder.folderPath) },
+                                                onShare = { onShareFolder(folder) },
+                                                onDetails = { detailsFolder = folder },
+                                                onDelete = { deleteFolderTarget = folder }
                                             )
                                         }
                                     }
@@ -468,6 +494,91 @@ fun LibraryScreen(
                     Text("إلغاء", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
+        )
+    }
+
+    detailsFolder?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { detailsFolder = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    "تفاصيل المجلد",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(
+                        folder.folderName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FolderDetailRow("المسار", folder.folderPath)
+                    FolderDetailRow("عدد الملفات", "${folder.items.size} ملف")
+                    FolderDetailRow("الحجم", FormatUtils.formatFileSize(folder.items.sumOf { it.sizeBytes }))
+                    FolderDetailRow("المدة الإجمالية", FormatUtils.formatDuration(folder.totalDurationMs))
+                    FolderDetailRow("تمت مشاهدته", "${folder.watchedCount} من ${folder.items.size}")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { detailsFolder = null }) {
+                    Text("حسناً", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    deleteFolderTarget?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { deleteFolderTarget = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    "حذف المجلد؟",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "سيتم حذف جميع ملفات «${folder.folderName}» (${folder.items.size} ملف • " +
+                        "${FormatUtils.formatFileSize(folder.items.sumOf { it.sizeBytes })}) من الجهاز نهائياً."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteFolder(folder)
+                    deleteFolderTarget = null
+                }) {
+                    Text("حذف الكل", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFolderTarget = null }) {
+                    Text("إلغاء", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FolderDetailRow(label: String, value: String) {
+    Column {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
         )
     }
 }
@@ -1022,7 +1133,10 @@ private fun FolderCard(
     onClick: () -> Unit,
     onLock: () -> Unit,
     onRemoveLock: () -> Unit,
-    onHide: () -> Unit
+    onHide: () -> Unit,
+    onShare: () -> Unit,
+    onDetails: () -> Unit,
+    onDelete: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val (badgeBg, badgeTint) = folderBadgeColors(folder.folderPath, isLocked)
@@ -1078,6 +1192,24 @@ private fun FolderCard(
                     shape = RoundedCornerShape(22.dp),
                     containerColor = MaterialTheme.colorScheme.surface
                 ) {
+                    if (!isLocked) {
+                        DropdownMenuItem(
+                            text = { Text("مشاركة الملفات") },
+                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onShare()
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("تفاصيل المجلد") },
+                        leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onDetails()
+                        }
+                    )
                     if (isLocked) {
                         DropdownMenuItem(
                             text = { Text("إلغاء حماية المجلد") },
@@ -1105,6 +1237,23 @@ private fun FolderCard(
                             onHide()
                         }
                     )
+                    if (!isLocked) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        DropdownMenuItem(
+                            text = { Text("حذف المجلد", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1126,7 +1275,8 @@ private fun MediaRowCard(
 
     OneUiCard(
         modifier = Modifier.fillMaxWidth(),
-        onClick = onClick
+        onClick = onClick,
+        onLongClick = { menuOpen = true }
     ) {
         Row(
             modifier = Modifier
