@@ -23,7 +23,7 @@ class AppSettingsTest {
             sleepFadeOutEnabled = false,
             repeatMode = PlayerRepeatMode.ALL,
             shuffleEnabled = true,
-            systemBarsMode = SystemBarsMode.WITH_CONTROLS,
+            systemBarsMode = SystemBarsMode.ALWAYS_HIDDEN,
             audioDelayMs = 250,
             minVideoDurationSec = 15,
             defaultTab = LibraryTab.FOLDERS,
@@ -41,7 +41,7 @@ class AppSettingsTest {
         assertFalse(restored.sleepFadeOutEnabled)
         assertEquals(PlayerRepeatMode.ALL, restored.repeatMode)
         assertTrue(restored.shuffleEnabled)
-        assertEquals(SystemBarsMode.WITH_CONTROLS, restored.systemBarsMode)
+        assertEquals(SystemBarsMode.ALWAYS_HIDDEN, restored.systemBarsMode)
         assertEquals(250, restored.audioDelayMs)
         assertEquals(15, restored.minVideoDurationSec)
         assertEquals(LibraryTab.FOLDERS, restored.defaultTab)
@@ -49,24 +49,32 @@ class AppSettingsTest {
     }
 
     @Test
-    fun defaultSystemBarsModeKeepsBarsVisible() {
-        assertEquals(SystemBarsMode.ALWAYS_VISIBLE, AppSettings().systemBarsMode)
+    fun defaultSystemBarsModeHidesWithControls() {
+        assertEquals(SystemBarsMode.WITH_CONTROLS, AppSettings().systemBarsMode)
         assertTrue(AppSettings().backgroundPlayOnHome)
         assertFalse(AppSettings().autoPipOnExit)
     }
 
     @Test
-    fun preV5JsonMigratesToBackgroundPlaybackByDefault() {
-        val v4 = """{"version":4,"backgroundPlayOnHome":false,"autoPipOnExit":true,"skipIntroSeconds":45}"""
-        val migrated = AppSettings.fromJson(v4)
-        assertTrue(migrated.backgroundPlayOnHome)
-        assertFalse(migrated.autoPipOnExit)
-        assertEquals(45, migrated.skipIntroSeconds)
+    fun preV5AndV5JsonMigrateDefaultsProperly() {
+        val v4 = """{"version":4,"backgroundPlayOnHome":false,"autoPipOnExit":true,"systemBarsMode":"ALWAYS_VISIBLE","skipIntroSeconds":45}"""
+        val migratedV4 = AppSettings.fromJson(v4)
+        assertTrue(migratedV4.backgroundPlayOnHome)
+        assertFalse(migratedV4.autoPipOnExit)
+        assertEquals(SystemBarsMode.WITH_CONTROLS, migratedV4.systemBarsMode)
+        assertEquals(45, migratedV4.skipIntroSeconds)
 
-        val v5 = """{"version":5,"backgroundPlayOnHome":false,"autoPipOnExit":true}"""
-        val kept = AppSettings.fromJson(v5)
-        assertFalse(kept.backgroundPlayOnHome)
-        assertTrue(kept.autoPipOnExit)
+        val v5 = """{"version":5,"backgroundPlayOnHome":false,"autoPipOnExit":true,"systemBarsMode":"ALWAYS_VISIBLE"}"""
+        val migratedV5 = AppSettings.fromJson(v5)
+        assertFalse(migratedV5.backgroundPlayOnHome)
+        assertTrue(migratedV5.autoPipOnExit)
+        assertEquals(SystemBarsMode.WITH_CONTROLS, migratedV5.systemBarsMode)
+
+        val v6 = """{"version":6,"backgroundPlayOnHome":false,"autoPipOnExit":true,"systemBarsMode":"ALWAYS_VISIBLE"}"""
+        val keptV6 = AppSettings.fromJson(v6)
+        assertFalse(keptV6.backgroundPlayOnHome)
+        assertTrue(keptV6.autoPipOnExit)
+        assertEquals(SystemBarsMode.ALWAYS_VISIBLE, keptV6.systemBarsMode)
     }
 
     @Test
@@ -82,6 +90,6 @@ class AppSettingsTest {
         assertEquals(45, parsed.skipIntroSeconds)
         assertEquals(setOf("/a/b"), parsed.lockedFolders)
         assertTrue(parsed.autoResume)
-        assertEquals(SystemBarsMode.ALWAYS_VISIBLE, parsed.systemBarsMode)
+        assertEquals(SystemBarsMode.WITH_CONTROLS, parsed.systemBarsMode)
     }
 }

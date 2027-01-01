@@ -82,7 +82,7 @@ data class AppSettings(
     // Video
     val defaultResizeMode: ResizeModeSetting = ResizeModeSetting.FIT,
     val orientationMode: OrientationSetting = OrientationSetting.AUTO,
-    val systemBarsMode: SystemBarsMode = SystemBarsMode.ALWAYS_VISIBLE,
+    val systemBarsMode: SystemBarsMode = SystemBarsMode.WITH_CONTROLS,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val keepScreenOn: Boolean = true,
 
@@ -133,7 +133,7 @@ data class AppSettings(
 
     fun toJsonObject(): JSONObject {
         val obj = JSONObject()
-        obj.put("version", 5)
+        obj.put("version", 6)
         obj.put("autoResume", autoResume)
         obj.put("defaultSpeed", defaultSpeed.toDouble())
         obj.put("longPressSpeed", longPressSpeed.toDouble())
@@ -200,6 +200,7 @@ data class AppSettings(
         fun fromJsonObject(obj: JSONObject): AppSettings {
             val version = obj.optInt("version", 1)
             val isPreBackgroundDefault = version < 5
+            val isPreWithControlsDefault = version < 6
             val bandsArr = obj.optJSONArray("eqBandsMb")
             val bands = if (bandsArr != null && bandsArr.length() == 5) {
                 List(5) { idx -> bandsArr.optInt(idx, 0).coerceIn(-1500, 1500) }
@@ -238,7 +239,11 @@ data class AppSettings(
 
                 defaultResizeMode = enumOrDefault(obj.optString("defaultResizeMode"), ResizeModeSetting.FIT),
                 orientationMode = enumOrDefault(obj.optString("orientationMode"), OrientationSetting.AUTO),
-                systemBarsMode = enumOrDefault(obj.optString("systemBarsMode"), SystemBarsMode.ALWAYS_VISIBLE),
+                systemBarsMode = if (isPreWithControlsDefault) {
+                    SystemBarsMode.WITH_CONTROLS
+                } else {
+                    enumOrDefault(obj.optString("systemBarsMode"), SystemBarsMode.WITH_CONTROLS)
+                },
                 decoderMode = enumOrDefault(obj.optString("decoderMode"), DecoderMode.AUTO),
                 keepScreenOn = obj.optBoolean("keepScreenOn", true),
 
