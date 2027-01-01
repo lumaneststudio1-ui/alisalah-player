@@ -16,6 +16,18 @@ enum class OrientationSetting(val labelAr: String) {
     SENSOR_LANDSCAPE("أفقي (مستشعر)")
 }
 
+enum class SystemBarsMode(val labelAr: String) {
+    ALWAYS_VISIBLE("ظاهرة دائماً"),
+    WITH_CONTROLS("تختفي مع الأزرار"),
+    ALWAYS_HIDDEN("إخفاء كامل")
+}
+
+enum class PlayerRepeatMode(val labelAr: String) {
+    OFF("إيقاف"),
+    ONE("الحلقة الحالية"),
+    ALL("الكل")
+}
+
 enum class DecoderMode(val labelAr: String) {
     AUTO("تلقائي (HW + FFmpeg)"),
     PREFER_HW("عتاد فقط (HW)"),
@@ -58,14 +70,19 @@ data class AppSettings(
     val longPressSpeed: Float = 2.0f,
     val autoPlayNext: Boolean = true,
     val skipIntroSeconds: Int = 85,
+    val seriesSkipIntroSeconds: Map<String, Int> = emptyMap(),
     val doubleTapSeekSeconds: Int = 10,
     val rememberSpeedPerFile: Boolean = false,
     val autoPipOnExit: Boolean = true,
     val backgroundPlayOnHome: Boolean = false,
+    val sleepFadeOutEnabled: Boolean = true,
+    val repeatMode: PlayerRepeatMode = PlayerRepeatMode.OFF,
+    val shuffleEnabled: Boolean = false,
 
     // Video
     val defaultResizeMode: ResizeModeSetting = ResizeModeSetting.FIT,
     val orientationMode: OrientationSetting = OrientationSetting.AUTO,
+    val systemBarsMode: SystemBarsMode = SystemBarsMode.ALWAYS_VISIBLE,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val keepScreenOn: Boolean = true,
 
@@ -76,6 +93,7 @@ data class AppSettings(
     val eqBandsMb: List<Int> = listOf(0, 0, 0, 0, 0),
     val rememberBoostVolume: Boolean = false,
     val lastVolumePercent: Int = 100,
+    val audioDelayMs: Int = 0,
 
     // Gestures
     val gestureBrightness: Boolean = true,
@@ -96,6 +114,7 @@ data class AppSettings(
 
     // Root (optional)
     val rootEnabled: Boolean = false,
+    val customRootFolders: Set<String> = emptySet(),
 
     // Appearance
     val themeMode: ThemeMode = ThemeMode.LIGHT,
@@ -105,21 +124,37 @@ data class AppSettings(
     val showResolutionBadge: Boolean = true,
     val showFileExtension: Boolean = false
 ) {
-    fun toJson(): String {
+    fun effectiveSkipIntroSeconds(seriesKey: String?): Int {
+        if (!seriesKey.isNullOrBlank()) {
+            seriesSkipIntroSeconds[seriesKey]?.let { return it.coerceIn(0, 300) }
+        }
+        return skipIntroSeconds.coerceIn(0, 300)
+    }
+
+    fun toJsonObject(): JSONObject {
         val obj = JSONObject()
-        obj.put("version", 3)
+        obj.put("version", 4)
         obj.put("autoResume", autoResume)
         obj.put("defaultSpeed", defaultSpeed.toDouble())
         obj.put("longPressSpeed", longPressSpeed.toDouble())
         obj.put("autoPlayNext", autoPlayNext)
         obj.put("skipIntroSeconds", skipIntroSeconds)
+        val seriesSkipObj = JSONObject()
+        seriesSkipIntroSeconds.forEach { (k, v) ->
+            if (k.isNotBlank()) seriesSkipObj.put(k, v.coerceIn(0, 300))
+        }
+        obj.put("seriesSkipIntroSeconds", seriesSkipObj)
         obj.put("doubleTapSeekSeconds", doubleTapSeekSeconds)
         obj.put("rememberSpeedPerFile", rememberSpeedPerFile)
         obj.put("autoPipOnExit", autoPipOnExit)
         obj.put("backgroundPlayOnHome", backgroundPlayOnHome)
+        obj.put("sleepFadeOutEnabled", sleepFadeOutEnabled)
+        obj.put("repeatMode", repeatMode.name)
+        obj.put("shuffleEnabled", shuffleEnabled)
 
         obj.put("defaultResizeMode", defaultResizeMode.name)
         obj.put("orientationMode", orientationMode.name)
+        obj.put("systemBarsMode", systemBarsMode.name)
         obj.put("decoderMode", decoderMode.name)
         obj.put("keepScreenOn", keepScreenOn)
 
@@ -129,6 +164,7 @@ data class AppSettings(
         obj.put("eqBandsMb", JSONArray(eqBandsMb))
         obj.put("rememberBoostVolume", rememberBoostVolume)
         obj.put("lastVolumePercent", lastVolumePercent)
+        obj.put("audioDelayMs", audioDelayMs)
 
         obj.put("gestureBrightness", gestureBrightness)
         obj.put("gestureVolume", gestureVolume)
@@ -145,6 +181,7 @@ data class AppSettings(
         obj.put("minVideoDurationSec", minVideoDurationSec)
         obj.put("defaultTab", defaultTab.name)
         obj.put("rootEnabled", rootEnabled)
+        obj.put("customRootFolders", JSONArray(customRootFolders.toList()))
 
         obj.put("themeMode", themeMode.name)
         obj.put("amoledDark", amoledDark)
@@ -152,33 +189,33 @@ data class AppSettings(
         obj.put("showWatchedBadge", showWatchedBadge)
         obj.put("showResolutionBadge", showResolutionBadge)
         obj.put("showFileExtension", showFileExtension)
-        return obj.toString(2)
+        return obj
     }
 
+    fun toJson(): String = toJsonObject().toString(2)
+
     companion object {
-        fun fromJson(json: String): AppSettings {
-            val obj = JSONObject(json)
+        fun fromJson(json: String): AppSettings = fromJsonObject(JSONObject(json))
+
+        fun fromJsonObject(obj: JSONObject): AppSettings {
             val bandsArr = obj.optJSONArray("eqBandsMb")
             val bands = if (bandsArr != null && bandsArr.length() == 5) {
                 List(5) { idx -> bandsArr.optInt(idx, 0).coerceIn(-1500, 1500) }
             } else {
                 listOf(0, 0, 0, 0, 0)
             }
-            val hiddenArr = obj.optJSONArray("hiddenFolders")
-            val hidden = buildSet {
-                if (hiddenArr != null) {
-                    for (i in 0 until hiddenArr.length()) {
-                        val path = hiddenArr.optString(i, "")
-                        if (path.isNotBlank()) add(path)
-                    }
-                }
-            }
-            val lockedArr = obj.optJSONArray("lockedFolders")
-            val locked = buildSet {
-                if (lockedArr != null) {
-                    for (i in 0 until lockedArr.length()) {
-                        val path = lockedArr.optString(i, "")
-                        if (path.isNotBlank()) add(path)
+            val hidden = readStringSet(obj.optJSONArray("hiddenFolders"))
+            val locked = readStringSet(obj.optJSONArray("lockedFolders"))
+            val customRoots = readStringSet(obj.optJSONArray("customRootFolders"))
+            val seriesSkipObj = obj.optJSONObject("seriesSkipIntroSeconds")
+            val seriesSkip = buildMap {
+                if (seriesSkipObj != null) {
+                    val keys = seriesSkipObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k.isNotBlank()) {
+                            put(k, seriesSkipObj.optInt(k, 85).coerceIn(0, 300))
+                        }
                     }
                 }
             }
@@ -187,14 +224,19 @@ data class AppSettings(
                 defaultSpeed = obj.optDouble("defaultSpeed", 1.0).toFloat().coerceIn(0.25f, 3.0f),
                 longPressSpeed = obj.optDouble("longPressSpeed", 2.0).toFloat().coerceIn(1.25f, 3.0f),
                 autoPlayNext = obj.optBoolean("autoPlayNext", true),
-                skipIntroSeconds = obj.optInt("skipIntroSeconds", 85).coerceIn(5, 300),
+                skipIntroSeconds = obj.optInt("skipIntroSeconds", 85).coerceIn(0, 300),
+                seriesSkipIntroSeconds = seriesSkip,
                 doubleTapSeekSeconds = obj.optInt("doubleTapSeekSeconds", 10).coerceIn(3, 60),
                 rememberSpeedPerFile = obj.optBoolean("rememberSpeedPerFile", false),
                 autoPipOnExit = obj.optBoolean("autoPipOnExit", true),
                 backgroundPlayOnHome = obj.optBoolean("backgroundPlayOnHome", false),
+                sleepFadeOutEnabled = obj.optBoolean("sleepFadeOutEnabled", true),
+                repeatMode = enumOrDefault(obj.optString("repeatMode"), PlayerRepeatMode.OFF),
+                shuffleEnabled = obj.optBoolean("shuffleEnabled", false),
 
                 defaultResizeMode = enumOrDefault(obj.optString("defaultResizeMode"), ResizeModeSetting.FIT),
                 orientationMode = enumOrDefault(obj.optString("orientationMode"), OrientationSetting.AUTO),
+                systemBarsMode = enumOrDefault(obj.optString("systemBarsMode"), SystemBarsMode.ALWAYS_VISIBLE),
                 decoderMode = enumOrDefault(obj.optString("decoderMode"), DecoderMode.AUTO),
                 keepScreenOn = obj.optBoolean("keepScreenOn", true),
 
@@ -204,6 +246,7 @@ data class AppSettings(
                 eqBandsMb = bands,
                 rememberBoostVolume = obj.optBoolean("rememberBoostVolume", false),
                 lastVolumePercent = obj.optInt("lastVolumePercent", 100).coerceIn(0, 200),
+                audioDelayMs = obj.optInt("audioDelayMs", 0).coerceIn(0, 2000),
 
                 gestureBrightness = obj.optBoolean("gestureBrightness", true),
                 gestureVolume = obj.optBoolean("gestureVolume", true),
@@ -220,6 +263,7 @@ data class AppSettings(
                 minVideoDurationSec = obj.optInt("minVideoDurationSec", 0).coerceIn(0, 300),
                 defaultTab = enumOrDefault(obj.optString("defaultTab"), LibraryTab.SERIES),
                 rootEnabled = obj.optBoolean("rootEnabled", false),
+                customRootFolders = customRoots,
 
                 themeMode = enumOrDefault(obj.optString("themeMode"), ThemeMode.LIGHT),
                 amoledDark = obj.optBoolean("amoledDark", true),
@@ -228,6 +272,15 @@ data class AppSettings(
                 showResolutionBadge = obj.optBoolean("showResolutionBadge", true),
                 showFileExtension = obj.optBoolean("showFileExtension", false)
             )
+        }
+
+        private fun readStringSet(arr: JSONArray?): Set<String> = buildSet {
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val path = arr.optString(i, "")
+                    if (path.isNotBlank()) add(path)
+                }
+            }
         }
 
         private inline fun <reified T : Enum<T>> enumOrDefault(name: String, default: T): T {

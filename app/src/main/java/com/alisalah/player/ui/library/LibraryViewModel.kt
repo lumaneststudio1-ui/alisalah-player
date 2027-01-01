@@ -234,9 +234,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun refresh() {
         viewModelScope.launch {
             isLoading.value = true
-            val rootEnabled = app.settings.current.rootEnabled
-            val videos = scanner.scanVideos(rootEnabled)
-            val audio = scanner.scanAudio(rootEnabled)
+            val settings = app.settings.current
+            val videos = scanner.scanVideos(settings.rootEnabled, settings.customRootFolders)
+            val audio = scanner.scanAudio(settings.rootEnabled, settings.customRootFolders)
             rawVideos.value = videos
             rawAudio.value = audio
             isLoading.value = false
@@ -336,6 +336,42 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun resetProgress(item: MediaItemModel) {
         viewModelScope.launch {
             historyDao.deleteByUri(item.uri)
+        }
+    }
+
+    fun markItemsWatched(items: List<MediaItemModel>, watched: Boolean) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val entities = items.map { item ->
+                val existing = historyDao.getByUri(item.uri)
+                PlaybackHistoryEntity(
+                    uri = item.uri,
+                    displayName = item.displayName,
+                    folderPath = item.folderPath,
+                    positionMs = if (watched) 0L else (existing?.positionMs ?: 0L),
+                    durationMs = item.durationMs,
+                    watched = watched,
+                    lastPlayedAt = existing?.lastPlayedAt ?: now,
+                    audioLanguage = existing?.audioLanguage,
+                    playbackSpeed = existing?.playbackSpeed ?: 1.0f,
+                    isAudio = item.isAudio
+                )
+            }
+            historyDao.upsertAll(entities)
+        }
+    }
+
+    fun resetItemsProgress(items: List<MediaItemModel>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            historyDao.deleteByUris(items.map { it.uri })
+        }
+    }
+
+    fun setSeriesSkipIntro(seriesKey: String, seconds: Int) {
+        app.settings.update { s ->
+            s.copy(seriesSkipIntroSeconds = s.seriesSkipIntroSeconds + (seriesKey to seconds.coerceIn(0, 300)))
         }
     }
 

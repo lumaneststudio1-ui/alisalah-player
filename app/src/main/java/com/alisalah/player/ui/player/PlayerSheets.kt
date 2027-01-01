@@ -11,10 +11,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,12 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alisalah.player.data.settings.AppSettings
 import com.alisalah.player.data.settings.DecoderMode
 import com.alisalah.player.data.settings.EqPreset
+import com.alisalah.player.data.settings.PlayerRepeatMode
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.media.TrackOption
 import com.alisalah.player.player.PlayerHolder
@@ -106,7 +124,10 @@ internal fun AudioTracksSheetContent(
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        SheetHeader("مسارات الصوت")
+        SheetHeader(
+            title = "مسارات الصوت",
+            subtitle = "يُحفظ اختيار لغة الصوت تلقائياً للحلقات التالية"
+        )
         if (audioTracks.isEmpty()) {
             Text(
                 "لا توجد مسارات صوت إضافية",
@@ -146,6 +167,104 @@ internal fun AudioTracksSheetContent(
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+internal fun QueueSheetContent(
+    playlist: List<MediaItemModel>,
+    currentIndex: Int,
+    onSelectIndex: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+    ) {
+        SheetHeader(
+            title = "قائمة الحلقات",
+            subtitle = "${playlist.size} عنصر"
+        )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 380.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            itemsIndexed(playlist, key = { idx, item -> "$idx:${item.uri}" }) { idx, item ->
+                val isCurrent = idx == currentIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        )
+                        .clickable { onSelectIndex(idx) }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isCurrent) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isCurrent) {
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else if (item.isWatched) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Text(
+                                "${idx + 1}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            item.titleWithoutExt.ifBlank { item.displayName },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val meta = buildString {
+                            item.episodeLabel?.let { append("$it • ") }
+                            if (item.durationMs > 0L) append(FormatUtils.formatDuration(item.durationMs))
+                            else append(item.folderName)
+                        }
+                        if (meta.isNotBlank()) {
+                            Text(
+                                meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(22.dp))
     }
 }
 
@@ -194,7 +313,8 @@ internal fun AudioEqSheetContent(
     onVolumeChange: (Int) -> Unit,
     onToggleEq: (Boolean) -> Unit,
     onSelectPreset: (EqPreset) -> Unit,
-    onBandChange: (Int, Int) -> Unit
+    onBandChange: (Int, Int) -> Unit,
+    onAudioDelayChange: (Int) -> Unit
 ) {
     val labels = remember { PlayerHolder.audioEffects.getBandLabelsHz() }
     val range = remember { PlayerHolder.audioEffects.getBandLevelRange() }
@@ -241,8 +361,32 @@ internal fun AudioEqSheetContent(
             valueRange = 0f..settings.volumeBoostMaxPercent.toFloat(),
             modifier = Modifier.fillMaxWidth()
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "تأخير الصوت (المزامنة)",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "${settings.audioDelayMs} مللي ث",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        OneUiSheetSlider(
+            value = settings.audioDelayMs.toFloat(),
+            onValueChange = { v -> onAudioDelayChange(((v / 50f).toInt() * 50).coerceIn(0, 2000)) },
+            valueRange = 0f..2000f,
+            steps = 39,
+            modifier = Modifier.fillMaxWidth()
+        )
         HorizontalDivider(
-            modifier = Modifier.padding(vertical = 10.dp),
+            modifier = Modifier.padding(vertical = 8.dp),
             color = MaterialTheme.colorScheme.outlineVariant
         )
         Row(
@@ -257,7 +401,7 @@ internal fun AudioEqSheetContent(
             )
             OneUiSwitch(checked = settings.eqEnabled, onCheckedChange = onToggleEq)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -307,6 +451,8 @@ internal fun AudioEqSheetContent(
 @Composable
 internal fun SleepTimerSheetContent(
     state: SleepTimerState,
+    fadeOutEnabled: Boolean,
+    onToggleFadeOut: (Boolean) -> Unit,
     onStartMinutes: (Int) -> Unit,
     onEndOfItem: () -> Unit,
     onCancel: () -> Unit
@@ -323,6 +469,23 @@ internal fun SleepTimerSheetContent(
             SleepTimerMode.OFF -> "اختر مدة للإيقاف التلقائي"
         }
         SheetHeader(title = "مؤقت النوم", subtitle = status)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("خفت الصوت التدريجي", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "خفض الصوت تدريجياً آخر 30 ثانية",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OneUiSwitch(checked = fadeOutEnabled, onCheckedChange = onToggleFadeOut)
+        }
         Text(
             "إيقاف بعد",
             color = MaterialTheme.colorScheme.primary,
@@ -363,6 +526,174 @@ internal fun SleepTimerSheetContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MoreToolsSheetContent(
+    isAudio: Boolean,
+    seriesKey: String?,
+    skipIntroSeconds: Int,
+    repeatMode: PlayerRepeatMode,
+    shuffleEnabled: Boolean,
+    abStartMs: Long?,
+    abEndMs: Long?,
+    sleepActive: Boolean,
+    onSetRepeatMode: (PlayerRepeatMode) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onAbMark: () -> Unit,
+    onAbClear: () -> Unit,
+    onSeriesSkipIntroChange: (Int) -> Unit,
+    onOpenSleep: () -> Unit,
+    onScreenshot: () -> Unit,
+    onOpenInfo: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+    ) {
+        SheetHeader("أدوات إضافية")
+
+        Text(
+            "وضع التكرار",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PlayerRepeatMode.entries.forEach { mode ->
+                OneUiChip(
+                    label = mode.labelAr,
+                    selected = repeatMode == mode,
+                    onClick = { onSetRepeatMode(mode) }
+                )
+            }
+            OneUiChip(
+                label = if (shuffleEnabled) "عشوائي: مفعّل" else "عشوائي",
+                selected = shuffleEnabled,
+                onClick = onToggleShuffle
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "تكرار مقطع A–B",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OneUiPillButton(
+                text = when {
+                    abStartMs == null -> "ضبط النقطة A"
+                    abEndMs == null -> "ضبط النقطة B"
+                    else -> "تعديل A (${FormatUtils.formatDuration(abStartMs)})"
+                },
+                onClick = onAbMark,
+                modifier = Modifier.weight(1f),
+                filled = abStartMs != null
+            )
+            if (abStartMs != null) {
+                OneUiPillButton(
+                    text = "إلغاء",
+                    onClick = onAbClear,
+                    filled = false
+                )
+            }
+        }
+
+        if (!isAudio) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (!seriesKey.isNullOrBlank()) "تخطي المقدمة لهذا المسلسل" else "مدة تخطي المقدمة",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    if (skipIntroSeconds == 0) "إيقاف" else "${skipIntroSeconds}ث",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            OneUiSheetSlider(
+                value = skipIntroSeconds.toFloat(),
+                onValueChange = { onSeriesSkipIntroChange(((it / 5f).toInt() * 5).coerceIn(0, 180)) },
+                valueRange = 0f..180f,
+                steps = 35,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(6.dp))
+
+        MoreActionRow(
+            icon = Icons.Default.Bedtime,
+            label = if (sleepActive) "مؤقت النوم (مفعّل)" else "مؤقت النوم",
+            onClick = onOpenSleep
+        )
+        if (!isAudio) {
+            MoreActionRow(
+                icon = Icons.Default.CameraAlt,
+                label = "التقاط صورة من الفيديو (Screenshot)",
+                onClick = onScreenshot
+            )
+        }
+        MoreActionRow(
+            icon = Icons.Default.Info,
+            label = "معلومات الملف",
+            onClick = onOpenInfo
+        )
+        MoreActionRow(
+            icon = Icons.Default.Settings,
+            label = "إعدادات التطبيق",
+            onClick = onOpenSettings
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun MoreActionRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
 @Composable
 internal fun FileInfoSheetContent(
     item: MediaItemModel?,
@@ -392,9 +723,11 @@ internal fun FileInfoSheetContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     InfoLine("الاسم", item.displayName)
-                    InfoLine("المجلد", item.folderPath)
+                    InfoLine("المجلد", item.folderPath.ifBlank { item.folderName })
                     InfoLine("المدة", FormatUtils.formatDuration(durationMs.coerceAtLeast(item.durationMs)))
-                    InfoLine("الحجم", FormatUtils.formatFileSize(item.sizeBytes))
+                    if (item.sizeBytes > 0L) {
+                        InfoLine("الحجم", FormatUtils.formatFileSize(item.sizeBytes))
+                    }
                     if (!item.isAudio && item.width > 0) {
                         InfoLine("الدقة", "${item.width} × ${item.height} (${item.resolutionLabel ?: ""})")
                     }

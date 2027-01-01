@@ -12,8 +12,8 @@ android {
         applicationId = "com.alisalah.player"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.0.2"
+        versionCode = 8
+        versionName = "2.1.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -92,8 +92,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.biometric)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.ui)
     implementation(libs.jellyfin.media3.ffmpeg.decoder)

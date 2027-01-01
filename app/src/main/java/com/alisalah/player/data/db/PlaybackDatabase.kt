@@ -33,8 +33,14 @@ interface PlaybackHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: PlaybackHistoryEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<PlaybackHistoryEntity>)
+
     @Query("SELECT * FROM playback_history WHERE uri = :uri LIMIT 1")
     suspend fun getByUri(uri: String): PlaybackHistoryEntity?
+
+    @Query("SELECT * FROM playback_history ORDER BY lastPlayedAt DESC")
+    suspend fun getAll(): List<PlaybackHistoryEntity>
 
     @Query("SELECT * FROM playback_history ORDER BY lastPlayedAt DESC")
     fun observeAll(): Flow<List<PlaybackHistoryEntity>>
@@ -45,8 +51,14 @@ interface PlaybackHistoryDao {
     @Query("UPDATE playback_history SET watched = :watched, positionMs = CASE WHEN :watched THEN 0 ELSE positionMs END WHERE uri = :uri")
     suspend fun setWatched(uri: String, watched: Boolean)
 
+    @Query("UPDATE playback_history SET audioLanguage = :language WHERE uri = :uri")
+    suspend fun updateAudioLanguage(uri: String, language: String?)
+
     @Query("DELETE FROM playback_history WHERE uri = :uri")
     suspend fun deleteByUri(uri: String)
+
+    @Query("DELETE FROM playback_history WHERE uri IN (:uris)")
+    suspend fun deleteByUris(uris: List<String>)
 
     @Query("DELETE FROM playback_history")
     suspend fun clearAll()

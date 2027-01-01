@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,10 +26,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOff
@@ -42,14 +45,18 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VideoSettings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,9 +73,13 @@ import com.alisalah.player.BuildConfig
 import com.alisalah.player.data.settings.AppSettings
 import com.alisalah.player.data.settings.DecoderMode
 import com.alisalah.player.data.settings.EqPreset
+import com.alisalah.player.data.settings.LibraryTab
 import com.alisalah.player.data.settings.OrientationSetting
+import com.alisalah.player.data.settings.PlayerRepeatMode
 import com.alisalah.player.data.settings.ResizeModeSetting
+import com.alisalah.player.data.settings.SystemBarsMode
 import com.alisalah.player.data.settings.ThemeMode
+import com.alisalah.player.root.RootMediaCache
 import com.alisalah.player.root.RootShell
 import com.alisalah.player.ui.theme.LocalOneUiDark
 import com.alisalah.player.ui.theme.OneUiCard
@@ -81,14 +92,16 @@ import com.alisalah.player.ui.theme.OneUiSettingsDivider
 import com.alisalah.player.ui.theme.OneUiSwitch
 import com.alisalah.player.ui.theme.oneUiBadgeColors
 import com.alisalah.player.ui.util.FormatUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
-    onExportJson: () -> String,
-    onImportJson: (String) -> Result<AppSettings>,
+    onExportBackupJson: suspend () -> String,
+    onImportBackupJson: suspend (String) -> Result<Int>,
     onResetSettings: () -> Unit,
     onClearHistory: () -> Unit,
     onRemoveFolderLock: (String) -> Unit,
@@ -98,22 +111,35 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var showHiddenDialog by remember { mutableStateOf(false) }
     var showLockedDialog by remember { mutableStateOf(false) }
+    var showCustomRootDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var rootBusy by remember { mutableStateOf(false) }
+    var rootCacheBytes by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(settings.rootEnabled) {
+        rootCacheBytes = withContext(Dispatchers.IO) {
+            RootMediaCache.cacheSizeBytes(context)
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(onExportJson().toByteArray(Charsets.UTF_8))
+            scope.launch {
+                runCatching {
+                    val json = onExportBackupJson()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        }
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "تم تصدير الإعدادات وسجل المشاهدة بنجاح", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "فشل التصدير", Toast.LENGTH_SHORT).show()
                 }
-            }.onSuccess {
-                Toast.makeText(context, "تم تصدير الإعدادات بنجاح", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(context, "فشل التصدير", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -122,14 +148,24 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader(Charsets.UTF_8).readText()
-                } ?: ""
-            }.onSuccess { text ->
-                onImportJson(text)
-                    .onSuccess { Toast.makeText(context, "تم استيراد الإعدادات بنجاح", Toast.LENGTH_SHORT).show() }
-                    .onFailure { Toast.makeText(context, "ملف الإعدادات غير صالح", Toast.LENGTH_SHORT).show() }
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            input.bufferedReader(Charsets.UTF_8).readText()
+                        } ?: ""
+                    }
+                }.onSuccess { text ->
+                    onImportBackupJson(text)
+                        .onSuccess { count ->
+                            val msg = if (count > 0) "تم استيراد الإعدادات و$count سجل مشاهدة"
+                            else "تم استيراد الإعدادات بنجاح"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure {
+                            Toast.makeText(context, "ملف النسخة الاحتياطية غير صالح", Toast.LENGTH_SHORT).show()
+                        }
+                }
             }
         }
     }
@@ -164,7 +200,8 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -175,14 +212,33 @@ fun SettingsScreen(
                         subtitle = "واجهة One UI — فاتح أو داكن أو حسب النظام",
                         options = ThemeMode.entries,
                         selected = settings.themeMode,
-                        label = { it.labelAr },
-                        showDivider = false
+                        label = { it.labelAr }
                     ) { mode -> onUpdate { s -> s.copy(themeMode = mode) } }
+                    SwitchRow(
+                        title = "أسود OLED حقيقي (AMOLED)",
+                        subtitle = "خلفية سوداء نقية في الوضع الداكن لتوفير البطارية",
+                        checked = settings.amoledDark,
+                        showBadge = false,
+                        showDivider = false
+                    ) { onUpdate { s -> s.copy(amoledDark = it) } }
                 }
             }
 
             item {
                 SettingsSection("المكتبة والعرض", Icons.Default.Folder) {
+                    ChoiceChipRow(
+                        title = "التبويب الافتراضي عند الفتح",
+                        options = LibraryTab.entries,
+                        selected = settings.defaultTab,
+                        label = { it.labelAr }
+                    ) { tab -> onUpdate { s -> s.copy(defaultTab = tab) } }
+                    SliderRow(
+                        title = "إخفاء الفيديوهات القصيرة",
+                        valueText = if (settings.minVideoDurationSec == 0) "إظهار الكل" else "أقل من ${settings.minVideoDurationSec}ث",
+                        value = settings.minVideoDurationSec.toFloat(),
+                        range = 0f..120f,
+                        steps = 23
+                    ) { v -> onUpdate { s -> s.copy(minVideoDurationSec = ((v / 5f).toInt() * 5).coerceIn(0, 300)) } }
                     SwitchRow(
                         title = "تجميع المسلسلات تلقائياً",
                         icon = Icons.Default.PlayCircle,
@@ -242,6 +298,23 @@ fun SettingsScreen(
                         showBadge = false
                     ) { onUpdate { s -> s.copy(autoPlayNext = it) } }
                     SwitchRow(
+                        title = "تذكّر السرعة لكل ملف",
+                        checked = settings.rememberSpeedPerFile,
+                        showBadge = false
+                    ) { onUpdate { s -> s.copy(rememberSpeedPerFile = it) } }
+                    SwitchRow(
+                        title = "خفت الصوت التدريجي مع مؤقت النوم",
+                        subtitle = "خفض الصوت بهدوء آخر 30 ثانية قبل الإيقاف",
+                        checked = settings.sleepFadeOutEnabled,
+                        showBadge = false
+                    ) { onUpdate { s -> s.copy(sleepFadeOutEnabled = it) } }
+                    ChoiceChipRow(
+                        title = "وضع التكرار الافتراضي",
+                        options = PlayerRepeatMode.entries,
+                        selected = settings.repeatMode,
+                        label = { it.labelAr }
+                    ) { mode -> onUpdate { s -> s.copy(repeatMode = mode) } }
+                    SwitchRow(
                         title = "دخول PiP تلقائي عند الخروج",
                         checked = settings.autoPipOnExit,
                         showBadge = false
@@ -252,12 +325,12 @@ fun SettingsScreen(
                         showBadge = false
                     ) { onUpdate { s -> s.copy(backgroundPlayOnHome = it) } }
                     SliderRow(
-                        title = "مدة تخطي المقدمة",
+                        title = "مدة تخطي المقدمة الافتراضية",
                         valueText = "${settings.skipIntroSeconds} ثانية",
                         value = settings.skipIntroSeconds.toFloat(),
-                        range = 15f..180f,
-                        steps = 32
-                    ) { onUpdate { s -> s.copy(skipIntroSeconds = it.toInt()) } }
+                        range = 0f..180f,
+                        steps = 35
+                    ) { onUpdate { s -> s.copy(skipIntroSeconds = ((it / 5f).toInt() * 5).coerceIn(0, 180)) } }
                     SliderRow(
                         title = "التقديم/الترجيع بالنقر المزدوج",
                         valueText = "${settings.doubleTapSeekSeconds} ثانية",
@@ -285,6 +358,13 @@ fun SettingsScreen(
 
             item {
                 SettingsSection("الفيديو والمحرّك", Icons.Default.VideoSettings) {
+                    ChoiceChipRow(
+                        title = "شريط الحالة وأزرار التنقل في المشغّل",
+                        subtitle = "ظهور الستارة وأزرار التنقل وتناسق أبعاد الفيديو مع شاشة الهاتف",
+                        options = SystemBarsMode.entries,
+                        selected = settings.systemBarsMode,
+                        label = { it.labelAr }
+                    ) { mode -> onUpdate { s -> s.copy(systemBarsMode = mode) } }
                     ChoiceChipRow(
                         title = "وضع المحرّك (Decoder)",
                         options = DecoderMode.entries,
@@ -320,6 +400,13 @@ fun SettingsScreen(
                         selected = settings.volumeBoostMaxPercent,
                         label = { "$it%" }
                     ) { onUpdate { s -> s.copy(volumeBoostMaxPercent = it) } }
+                    SliderRow(
+                        title = "تأخير الصوت (المزامنة)",
+                        valueText = "${settings.audioDelayMs} مللي ث",
+                        value = settings.audioDelayMs.toFloat(),
+                        range = 0f..2000f,
+                        steps = 39
+                    ) { v -> onUpdate { s -> s.copy(audioDelayMs = ((v / 50f).toInt() * 50).coerceIn(0, 2000)) } }
                     SwitchRow(
                         title = "تذكّر مستوى رفع الصوت",
                         badgeKey = "orange",
@@ -357,7 +444,7 @@ fun SettingsScreen(
                         checked = settings.gestureSeek
                     ) { onUpdate { s -> s.copy(gestureSeek = it) } }
                     SwitchRow(
-                        title = "النقر المزدوج للتقديم/الترجيع والإيقاف",
+                        title = "النقر المزدوج التراكمي للتقديم/الترجيع",
                         checked = settings.gestureDoubleTap
                     ) { onUpdate { s -> s.copy(gestureDoubleTap = it) } }
                     SwitchRow(
@@ -376,11 +463,10 @@ fun SettingsScreen(
                 SettingsSection("وضع الروت (اختياري)", Icons.Default.Security) {
                     SwitchRow(
                         title = if (rootBusy) "جارٍ التحقق من صلاحية الروت..." else "تفعيل وضع الروت",
-                        subtitle = "قراءة Android/data وobb والمجلدات المخفية وتشغيلها وحذفها مباشرة",
+                        subtitle = "قراءة Android/data وobb والمجلدات المخفية وتشغيلها وحذفها وإعادة تسميتها",
                         icon = Icons.Default.Security,
                         badgeKey = "red",
                         checked = settings.rootEnabled,
-                        showDivider = false,
                         onCheckedChange = { enable ->
                             if (!rootBusy) {
                                 if (!enable) {
@@ -406,6 +492,29 @@ fun SettingsScreen(
                             }
                         }
                     )
+                    ActionRow(
+                        title = "مجلدات روت إضافية",
+                        subtitle = "${settings.customRootFolders.size} مجلد مخصص",
+                        icon = Icons.Default.Folder,
+                        badgeKey = "teal"
+                    ) { showCustomRootDialog = true }
+                    ActionRow(
+                        title = "مسح كاش الروت",
+                        subtitle = "الحجم الحالي: ${FormatUtils.formatFileSize(rootCacheBytes)}",
+                        icon = Icons.Default.DeleteSweep,
+                        badgeKey = "orange",
+                        showDivider = false
+                    ) {
+                        scope.launch {
+                            val freed = RootMediaCache.clearCache(context)
+                            rootCacheBytes = 0L
+                            Toast.makeText(
+                                context,
+                                "تم تحرير ${FormatUtils.formatFileSize(freed)} من كاش الروت",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                     if (settings.rootEnabled) {
                         val okColor = if (LocalOneUiDark.current) Color(0xFF4CC26A) else OneUiPositive
                         Row(
@@ -445,14 +554,14 @@ fun SettingsScreen(
             item {
                 SettingsSection("النسخ الاحتياطي والبيانات", Icons.Default.Backup) {
                     ActionRow(
-                        title = "تصدير الإعدادات (JSON)",
-                        subtitle = "حفظ جميع التخصيصات في ملف",
+                        title = "تصدير الإعدادات وسجل المشاهدة (JSON)",
+                        subtitle = "حفظ الإعدادات ونقاط التوقف وعلامات المشاهدة",
                         icon = Icons.Default.Backup,
                         badgeKey = "blue"
-                    ) { exportLauncher.launch("alisalah-player-settings.json") }
+                    ) { exportLauncher.launch("alisalah-player-backup.json") }
                     ActionRow(
-                        title = "استيراد الإعدادات (JSON)",
-                        subtitle = "استعادة إعداداتك من ملف محفوظ",
+                        title = "استيراد نسخة احتياطية (JSON)",
+                        subtitle = "استعادة الإعدادات وسجل المشاهدة (أو ملف إعدادات قديم)",
                         icon = Icons.Default.Backup,
                         badgeKey = "teal"
                     ) { importLauncher.launch(arrayOf("application/json", "text/*")) }
@@ -470,7 +579,7 @@ fun SettingsScreen(
                     ) { showResetConfirm = true }
                     ActionRow(
                         title = "حول التطبيق",
-                        subtitle = "مشغّلي v${BuildConfig.VERSION_NAME} • Media3 + FFmpeg (arm64-v8a)",
+                        subtitle = "مشغّلي v${BuildConfig.VERSION_NAME} • Media3 + FFmpeg + HLS (arm64-v8a)",
                         icon = Icons.Default.Info,
                         badgeKey = "violet",
                         showDivider = false
@@ -551,6 +660,67 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLockedDialog = false }) {
+                    Text("إغلاق", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    if (showCustomRootDialog) {
+        var newPath by remember { mutableStateOf("/storage/emulated/0/") }
+        AlertDialog(
+            onDismissRequest = { showCustomRootDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("مجلدات روت إضافية", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newPath,
+                            onValueChange = { newPath = it },
+                            label = { Text("مسار المجلد") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = {
+                            val clean = newPath.trim().trimEnd('/')
+                            if (clean.startsWith("/")) {
+                                onUpdate { s -> s.copy(customRootFolders = s.customRootFolders + clean) }
+                                newPath = "/storage/emulated/0/"
+                            }
+                        }) {
+                            Icon(Icons.Default.Add, contentDescription = "إضافة", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    if (settings.customRootFolders.isEmpty()) {
+                        Text(
+                            "أضف أي مسار يبدأ بـ / لفحصه تلقائياً عند تفعيل وضع الروت.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        settings.customRootFolders.forEach { folder ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(folder, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                IconButton(onClick = {
+                                    onUpdate { s -> s.copy(customRootFolders = s.customRootFolders - folder) }
+                                }) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCustomRootDialog = false }) {
                     Text("إغلاق", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -814,12 +984,11 @@ private fun ActionRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.width(8.dp))
         Icon(
             Icons.Default.ChevronLeft,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.size(22.dp)
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
         )
     }
     if (showDivider) OneUiSettingsDivider()

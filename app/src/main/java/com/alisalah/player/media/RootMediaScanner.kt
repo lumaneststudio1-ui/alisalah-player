@@ -37,7 +37,7 @@ object RootMediaScanner {
         "wma" to "audio/x-ms-wma", "ape" to "audio/ape"
     )
 
-    suspend fun scan(): RootScanResult? = withContext(Dispatchers.IO) {
+    suspend fun scan(customFolders: Set<String> = emptySet()): RootScanResult? = withContext(Dispatchers.IO) {
         val base = runCatching { Environment.getExternalStorageDirectory().absolutePath }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
@@ -46,6 +46,10 @@ object RootMediaScanner {
         val dirs = LinkedHashSet<String>()
         dirs.add("$base/Android/data")
         dirs.add("$base/Android/obb")
+        customFolders.forEach { folder ->
+            val clean = folder.trim().trimEnd('/')
+            if (clean.startsWith("/")) dirs.add(clean)
+        }
 
         val hidden = RootShell.run(
             "find ${RootShell.shellQuote(base)} -mindepth 1 -maxdepth 1 -type d -name '.*' 2>/dev/null",

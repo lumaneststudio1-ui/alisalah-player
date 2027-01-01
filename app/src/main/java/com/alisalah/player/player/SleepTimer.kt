@@ -21,29 +21,49 @@ data class SleepTimerState(
     val mode: SleepTimerMode = SleepTimerMode.OFF,
     val remainingMs: Long = 0L,
     val totalMs: Long = 0L,
+    val fadeOutEnabled: Boolean = true,
     /** يزداد عند اكتمال المؤقت لإظهار تنبيه للمستخدم. */
     val finishedEvent: Long = 0L
 ) {
     val isActive: Boolean get() = mode != SleepTimerMode.OFF
 }
 
+object SleepTimerMath {
+    const val DEFAULT_FADE_WINDOW_MS = 30_000L
+
+    /** معامل الصوت (0..1) أثناء نافذة الخفت التدريجي في نهاية مؤقت النوم. */
+    fun fadeVolumeMultiplier(
+        remainingMs: Long,
+        fadeWindowMs: Long = DEFAULT_FADE_WINDOW_MS,
+        fadeEnabled: Boolean = true
+    ): Float {
+        if (!fadeEnabled || fadeWindowMs <= 0L) return 1f
+        if (remainingMs >= fadeWindowMs) return 1f
+        if (remainingMs <= 0L) return 0f
+        return (remainingMs.toFloat() / fadeWindowMs.toFloat()).coerceIn(0f, 1f)
+    }
+}
+
 /**
- * مؤقت نوم مشترك على مستوى التطبيق حتى يستمر العدّاد أثناء التنقل بين الشاشات.
+ * مؤقت نوم مشترك على مستوى التطبيق مع خفت تدريجي للصوت في آخر 30 ثانية.
  */
 object SleepTimer {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(SleepTimerState())
     val state: StateFlow<SleepTimerState> = _state.asStateFlow()
     private var job: Job? = null
+    private var savedBaseVolume: Float? = null
 
-    fun startDuration(minutes: Int) {
+    fun startDuration(minutes: Int, fadeOutEnabled: Boolean = true) {
         if (minutes <= 0) return
+        restoreVolume()
         job?.cancel()
         val total = minutes * 60_000L
         _state.value = SleepTimerState(
             mode = SleepTimerMode.DURATION,
             remainingMs = total,
             totalMs = total,
+            fadeOutEnabled = fadeOutEnabled,
             finishedEvent = _state.value.finishedEvent
         )
         job = scope.launch {
@@ -56,8 +76,22 @@ object SleepTimer {
                     PlayerHolder.getExistingPlayer()?.let { player ->
                         if (player.isPlaying) player.pause()
                     }
-                    _state.value = SleepTimerState(finishedEvent = current.finishedEvent + 1L)
+                    restoreVolume()
+                    _state.value = SleepTimerState(
+                        fadeOutEnabled = current.fadeOutEnabled,
+                        finishedEvent = current.finishedEvent + 1L
+                    )
                     break
+                }
+                if (current.fadeOutEnabled && next <= SleepTimerMath.DEFAULT_FADE_WINDOW_MS) {
+                    PlayerHolder.getExistingPlayer()?.let { player ->
+                        if (savedBaseVolume == null) savedBaseVolume = player.volume
+                        val base = savedBaseVolume ?: 1f
+                        player.volume = base * SleepTimerMath.fadeVolumeMultiplier(
+                            remainingMs = next,
+                            fadeEnabled = true
+                        )
+                    }
                 }
                 _state.value = current.copy(remainingMs = next)
             }
@@ -65,6 +99,7 @@ object SleepTimer {
     }
 
     fun startEndOfItem() {
+        restoreVolume()
         job?.cancel()
         job = null
         _state.value = _state.value.copy(
@@ -75,6 +110,7 @@ object SleepTimer {
     }
 
     fun cancel() {
+        restoreVolume()
         job?.cancel()
         job = null
         _state.value = _state.value.copy(
@@ -84,6 +120,14 @@ object SleepTimer {
         )
     }
 
+    private fun restoreVolume() {
+        val base = savedBaseVolume ?: return
+        savedBaseVolume = null
+        PlayerHolder.getExistingPlayer()?.let { player ->
+            player.volume = base
+        }
+    }
+
     /**
      * يُستدعى عند انتهاء العنصر الحالي.
      * @return true إذا كان مؤقت النوم مضبوطاً على «نهاية الحلقة» فيجب إيقاف التشغيل بدل الانتقال التلقائي.
@@ -91,7 +135,11 @@ object SleepTimer {
     fun onItemEnded(): Boolean {
         val current = _state.value
         if (current.mode != SleepTimerMode.END_OF_ITEM) return false
-        _state.value = SleepTimerState(finishedEvent = current.finishedEvent + 1L)
+        restoreVolume()
+        _state.value = SleepTimerState(
+            fadeOutEnabled = current.fadeOutEnabled,
+            finishedEvent = current.finishedEvent + 1L
+        )
         return true
     }
 }

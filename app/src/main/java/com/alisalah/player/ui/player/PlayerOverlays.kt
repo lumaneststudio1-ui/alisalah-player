@@ -604,3 +604,134 @@ internal fun SleepTimerChip(
         }
     }
 }
+
+@Composable
+internal fun AbRepeatChip(
+    startMs: Long?,
+    endMs: Long?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (startMs == null) return
+    val text = if (endMs != null) {
+        "A–B: ${FormatUtils.formatDuration(startMs)} → ${FormatUtils.formatDuration(endMs)}"
+    } else {
+        "A: ${FormatUtils.formatDuration(startMs)} • اختر B"
+    }
+    Surface(
+        color = Color.Black.copy(alpha = 0.68f),
+        shape = RoundedCornerShape(50),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Text(
+            text = text,
+            color = OneUiBlueDark,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+        )
+    }
+}
+
+/** مؤشر نسخ وتجهيز ملفات الروت الكبيرة داخل المشغّل حتى لا تظهر شاشة سوداء صامتة. */
+@Composable
+internal fun RootCopyOverlay(
+    fileName: String,
+    copiedBytes: Long,
+    totalBytes: Long,
+    fraction: Float,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color(0xEE141418),
+        shape = RoundedCornerShape(24.dp),
+        modifier = modifier
+            .fillMaxWidth(0.84f)
+            .padding(16.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                "جارٍ تجهيز ملف الروت...",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                fileName,
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(14.dp))
+            if (fraction >= 0f) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = OneUiBlueDark,
+                    trackColor = Color.White.copy(alpha = 0.2f)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "${FormatUtils.formatFileSize(copiedBytes)} / ${FormatUtils.formatFileSize(totalBytes)} (${(fraction * 100).toInt()}%)",
+                    color = OneUiBlueDark,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                )
+            } else {
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = OneUiBlueDark,
+                    trackColor = Color.White.copy(alpha = 0.2f)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    FormatUtils.formatFileSize(copiedBytes),
+                    color = OneUiBlueDark,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+/** شارة تراكمية جانبية عند النقر المزدوج المتكرر للتقديم/الترجيع (+10 / +20 / +30ث). */
+@Composable
+internal fun CumulativeDoubleTapBadge(
+    visible: Boolean,
+    seconds: Int,
+    forward: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible && seconds > 0,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+    ) {
+        Surface(
+            color = Color.Black.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(50)
+        ) {
+            Text(
+                text = if (forward) "+${seconds}ث ⏩" else "⏪ -${seconds}ث",
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+            )
+        }
+    }
+}

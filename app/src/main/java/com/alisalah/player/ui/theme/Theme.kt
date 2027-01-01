@@ -220,16 +220,30 @@ fun isOneUiDark(themeMode: ThemeMode, systemDark: Boolean): Boolean {
     }
 }
 
+private val OneUiDarkSoftColors = OneUiDarkColors.copy(
+    background = Color(0xFF121214),
+    surface = Color(0xFF1E1E22),
+    surfaceVariant = Color(0xFF2C2C32),
+    surfaceDim = Color(0xFF121214),
+    surfaceContainer = Color(0xFF1E1E22),
+    surfaceContainerLow = Color(0xFF1A1A1E),
+    surfaceContainerLowest = Color(0xFF121214),
+    surfaceContainerHigh = Color(0xFF26262C),
+    surfaceContainerHighest = Color(0xFF2E2E35)
+)
+
 @Composable
 fun AliSalahPlayerTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
+    amoledDark: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
     val darkTheme = isOneUiDark(themeMode, systemDark)
+    val darkScheme = if (amoledDark) OneUiDarkColors else OneUiDarkSoftColors
     androidx.compose.runtime.CompositionLocalProvider(LocalOneUiDark provides darkTheme) {
         MaterialTheme(
-            colorScheme = if (darkTheme) OneUiDarkColors else OneUiLightColors,
+            colorScheme = if (darkTheme) darkScheme else OneUiLightColors,
             typography = OneUiTypography,
             shapes = OneUiShapes,
             content = content

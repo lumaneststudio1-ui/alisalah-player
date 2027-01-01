@@ -35,15 +35,19 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -59,7 +63,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -123,6 +130,14 @@ fun LibraryScreen(
     onDeleteItem: (MediaItemModel) -> Unit,
     onShareFolder: (FolderGroup) -> Unit,
     onDeleteFolder: (FolderGroup) -> Unit,
+    onShareItems: (List<MediaItemModel>) -> Unit,
+    onDeleteItems: (List<MediaItemModel>) -> Unit,
+    onMarkItemsWatched: (List<MediaItemModel>, Boolean) -> Unit,
+    onResetItemsProgress: (List<MediaItemModel>) -> Unit,
+    onSetSeriesSkipIntro: (String, Int) -> Unit,
+    onRenameItem: (MediaItemModel, String) -> Unit,
+    onRenameFolder: (FolderGroup, String) -> Unit,
+    onOpenStreamUrl: (String) -> Unit,
     onUpdateSort: (SortField, Boolean) -> Unit,
     onOpenExternalFile: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -133,6 +148,13 @@ fun LibraryScreen(
     var deleteTarget by remember { mutableStateOf<MediaItemModel?>(null) }
     var detailsFolder by remember { mutableStateOf<FolderGroup?>(null) }
     var deleteFolderTarget by remember { mutableStateOf<FolderGroup?>(null) }
+    var renameItemTarget by remember { mutableStateOf<MediaItemModel?>(null) }
+    var renameFolderTarget by remember { mutableStateOf<FolderGroup?>(null) }
+    var skipIntroSeriesTarget by remember { mutableStateOf<SeriesGroup?>(null) }
+    var showStreamDialog by remember { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var bulkDeleteConfirm by remember { mutableStateOf(false) }
 
     // حفظ مواضع التمرير حتى لا ترجع القائمة للأعلى عند الخروج من مجلد/مسلسل
     val rootListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -141,8 +163,27 @@ fun LibraryScreen(
     LaunchedEffect(state.selectedTab) {
         if (state.selectedTab != lastRootTab) {
             lastRootTab = state.selectedTab
+            selectionMode = false
+            selectedUris = emptySet()
             rootListState.scrollToItem(0)
         }
+    }
+
+    val currentVisibleItems: List<MediaItemModel> = when {
+        state.activeSeries != null -> state.activeSeries.episodes
+        state.activeFolder != null -> state.activeFolder.items
+        state.selectedTab == LibraryTab.VIDEOS -> state.allVideos
+        state.selectedTab == LibraryTab.AUDIO -> state.allAudio
+        else -> emptyList()
+    }
+    val selectedItems = currentVisibleItems.filter { it.uri in selectedUris }
+    fun clearSelection() {
+        selectionMode = false
+        selectedUris = emptySet()
+    }
+    fun toggleSelection(item: MediaItemModel) {
+        selectedUris = if (item.uri in selectedUris) selectedUris - item.uri else selectedUris + item.uri
+        if (selectedUris.isEmpty()) selectionMode = false
     }
 
     val inDetail = state.activeFolder != null || state.activeSeries != null
@@ -160,29 +201,46 @@ fun LibraryScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            LibraryTopBar(
-                title = topTitle,
-                subtitle = topSubtitle,
-                inDetail = inDetail,
-                searchExpanded = searchExpanded,
-                searchQuery = state.searchQuery,
-                onSearchChange = onSearchChange,
-                onToggleSearch = {
-                    if (searchExpanded) onSearchChange("")
-                    searchExpanded = !searchExpanded
-                },
-                onNavigateUp = onNavigateUp,
-                sortMenuExpanded = sortMenuExpanded,
-                onSortMenuChange = { sortMenuExpanded = it },
-                sortField = state.sortField,
-                sortAscending = state.sortAscending,
-                onUpdateSort = onUpdateSort,
-                onRefresh = onRefresh,
-                onOpenSettings = onOpenSettings
-            )
+            if (selectionMode) {
+                SelectionTopBar(
+                    selectedCount = selectedItems.size,
+                    allSelected = currentVisibleItems.isNotEmpty() && selectedItems.size == currentVisibleItems.size,
+                    onClose = { clearSelection() },
+                    onSelectAll = {
+                        selectedUris = if (selectedItems.size == currentVisibleItems.size) {
+                            emptySet()
+                        } else {
+                            currentVisibleItems.map { it.uri }.toSet()
+                        }
+                        if (selectedUris.isEmpty()) selectionMode = false
+                    }
+                )
+            } else {
+                LibraryTopBar(
+                    title = topTitle,
+                    subtitle = topSubtitle,
+                    inDetail = inDetail,
+                    searchExpanded = searchExpanded,
+                    searchQuery = state.searchQuery,
+                    onSearchChange = onSearchChange,
+                    onToggleSearch = {
+                        if (searchExpanded) onSearchChange("")
+                        searchExpanded = !searchExpanded
+                    },
+                    onNavigateUp = onNavigateUp,
+                    sortMenuExpanded = sortMenuExpanded,
+                    onSortMenuChange = { sortMenuExpanded = it },
+                    sortField = state.sortField,
+                    sortAscending = state.sortAscending,
+                    onUpdateSort = onUpdateSort,
+                    onOpenStreamUrl = { showStreamDialog = true },
+                    onRefresh = onRefresh,
+                    onOpenSettings = onOpenSettings
+                )
+            }
         },
         floatingActionButton = {
-            if (hasPermission && !inDetail) {
+            if (hasPermission && !inDetail && !selectionMode) {
                 FloatingActionButton(
                     onClick = onOpenExternalFile,
                     shape = CircleShape,
@@ -198,19 +256,34 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (inDetail) Modifier.navigationBarsPadding() else Modifier)
+                    .then(if (inDetail || selectionMode) Modifier.navigationBarsPadding() else Modifier)
             ) {
-                if (!nowPlayingTitle.isNullOrBlank()) {
-                    NowPlayingBar(
-                        title = nowPlayingTitle,
-                        onClick = onResumeNowPlaying
+                if (selectionMode) {
+                    SelectionActionBar(
+                        enabled = selectedItems.isNotEmpty(),
+                        onMarkWatched = {
+                            onMarkItemsWatched(selectedItems, true)
+                            clearSelection()
+                        },
+                        onShare = {
+                            onShareItems(selectedItems)
+                            clearSelection()
+                        },
+                        onDelete = { bulkDeleteConfirm = true }
                     )
-                }
-                if (!inDetail) {
-                    OneUiBottomBar(
-                        selectedTab = state.selectedTab,
-                        onSelectTab = onSelectTab
-                    )
+                } else {
+                    if (!nowPlayingTitle.isNullOrBlank()) {
+                        NowPlayingBar(
+                            title = nowPlayingTitle,
+                            onClick = onResumeNowPlaying
+                        )
+                    }
+                    if (!inDetail) {
+                        OneUiBottomBar(
+                            selectedTab = state.selectedTab,
+                            onSelectTab = onSelectTab
+                        )
+                    }
                 }
             }
         }
@@ -300,9 +373,19 @@ fun LibraryScreen(
                             MediaRowCard(
                                 item = item,
                                 settings = settings,
-                                onClick = { onPlayQueue(series.episodes, idx) },
+                                selectionMode = selectionMode,
+                                isSelected = item.uri in selectedUris,
+                                onClick = {
+                                    if (selectionMode) toggleSelection(item)
+                                    else onPlayQueue(series.episodes, idx)
+                                },
+                                onStartMultiSelect = {
+                                    selectionMode = true
+                                    selectedUris = selectedUris + item.uri
+                                },
                                 onToggleWatched = { onToggleWatched(item) },
                                 onResetProgress = { onResetProgress(item) },
+                                onRename = { renameItemTarget = item },
                                 onShare = { onShareItem(item) },
                                 onDelete = { deleteTarget = item }
                             )
@@ -322,9 +405,19 @@ fun LibraryScreen(
                             MediaRowCard(
                                 item = item,
                                 settings = settings,
-                                onClick = { onPlayQueue(folder.items, idx) },
+                                selectionMode = selectionMode,
+                                isSelected = item.uri in selectedUris,
+                                onClick = {
+                                    if (selectionMode) toggleSelection(item)
+                                    else onPlayQueue(folder.items, idx)
+                                },
+                                onStartMultiSelect = {
+                                    selectionMode = true
+                                    selectedUris = selectedUris + item.uri
+                                },
                                 onToggleWatched = { onToggleWatched(item) },
                                 onResetProgress = { onResetProgress(item) },
+                                onRename = { renameItemTarget = item },
                                 onShare = { onShareItem(item) },
                                 onDelete = { deleteTarget = item }
                             )
@@ -382,15 +475,26 @@ fun LibraryScreen(
                                     }
                                 } else {
                                     items(state.seriesGroups, key = { it.key }) { series ->
+                                        val isFolderLocked = series.folderPath in state.lockedFolders
                                         Box(Modifier.padding(horizontal = 16.dp)) {
                                             SeriesCard(
                                                 series = series,
                                                 showThumbnail = settings.showThumbnails,
+                                                isFolderLocked = isFolderLocked,
                                                 onClick = { onOpenSeries(series) },
                                                 onPlayNext = {
                                                     val nextIdx = series.episodes.indexOfFirst { it.uri == series.nextEpisode.uri }.coerceAtLeast(0)
                                                     onPlayQueue(series.episodes, nextIdx)
-                                                }
+                                                },
+                                                onMarkAllWatched = {
+                                                    val allWatched = series.watchedCount == series.episodes.size
+                                                    onMarkItemsWatched(series.episodes, !allWatched)
+                                                },
+                                                onResetSeries = { onResetItemsProgress(series.episodes) },
+                                                onEditSkipIntro = { skipIntroSeriesTarget = series },
+                                                onShareSeries = { onShareItems(series.episodes) },
+                                                onLockFolder = { onLockFolder(series.folderPath) },
+                                                onUnlockFolder = { onRequestRemoveFolderLock(series.folderPath) }
                                             )
                                         }
                                     }
@@ -413,6 +517,7 @@ fun LibraryScreen(
                                                 onLock = { onLockFolder(folder.folderPath) },
                                                 onRemoveLock = { onRequestRemoveFolderLock(folder.folderPath) },
                                                 onHide = { onHideFolder(folder.folderPath) },
+                                                onRename = { renameFolderTarget = folder },
                                                 onShare = { onShareFolder(folder) },
                                                 onDetails = { detailsFolder = folder },
                                                 onDelete = { deleteFolderTarget = folder }
@@ -431,9 +536,19 @@ fun LibraryScreen(
                                             MediaRowCard(
                                                 item = item,
                                                 settings = settings,
-                                                onClick = { onPlayQueue(state.allVideos, idx) },
+                                                selectionMode = selectionMode,
+                                                isSelected = item.uri in selectedUris,
+                                                onClick = {
+                                                    if (selectionMode) toggleSelection(item)
+                                                    else onPlayQueue(state.allVideos, idx)
+                                                },
+                                                onStartMultiSelect = {
+                                                    selectionMode = true
+                                                    selectedUris = selectedUris + item.uri
+                                                },
                                                 onToggleWatched = { onToggleWatched(item) },
                                                 onResetProgress = { onResetProgress(item) },
+                                                onRename = { renameItemTarget = item },
                                                 onShare = { onShareItem(item) },
                                                 onDelete = { deleteTarget = item }
                                             )
@@ -451,9 +566,19 @@ fun LibraryScreen(
                                             MediaRowCard(
                                                 item = item,
                                                 settings = settings,
-                                                onClick = { onPlayQueue(state.allAudio, idx) },
+                                                selectionMode = selectionMode,
+                                                isSelected = item.uri in selectedUris,
+                                                onClick = {
+                                                    if (selectionMode) toggleSelection(item)
+                                                    else onPlayQueue(state.allAudio, idx)
+                                                },
+                                                onStartMultiSelect = {
+                                                    selectionMode = true
+                                                    selectedUris = selectedUris + item.uri
+                                                },
                                                 onToggleWatched = { onToggleWatched(item) },
                                                 onResetProgress = { onResetProgress(item) },
+                                                onRename = { renameItemTarget = item },
                                                 onShare = { onShareItem(item) },
                                                 onDelete = { deleteTarget = item }
                                             )
@@ -565,6 +690,257 @@ fun LibraryScreen(
             }
         )
     }
+
+    if (bulkDeleteConfirm && selectedItems.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { bulkDeleteConfirm = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("حذف ${selectedItems.size} ملف؟", fontWeight = FontWeight.Bold) },
+            text = { Text("سيتم حذف جميع الملفات المحددة من الجهاز نهائياً.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val itemsToDelete = selectedItems.toList()
+                    bulkDeleteConfirm = false
+                    clearSelection()
+                    onDeleteItems(itemsToDelete)
+                }) {
+                    Text("حذف الكل", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bulkDeleteConfirm = false }) {
+                    Text("إلغاء", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
+
+    renameItemTarget?.let { target ->
+        var newName by remember(target.uri) { mutableStateOf(target.titleWithoutExt) }
+        AlertDialog(
+            onDismissRequest = { renameItemTarget = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("إعادة تسمية الملف", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("الاسم الجديد") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = newName.trim()
+                    if (clean.isNotEmpty()) {
+                        val finalName = if (target.extension.isNotBlank() && !clean.endsWith(".${target.extension}", ignoreCase = true)) {
+                            "$clean.${target.extension}"
+                        } else clean
+                        onRenameItem(target, finalName)
+                    }
+                    renameItemTarget = null
+                }) {
+                    Text("حفظ", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameItemTarget = null }) {
+                    Text("إلغاء", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        )
+    }
+
+    renameFolderTarget?.let { folder ->
+        var newName by remember(folder.folderPath) { mutableStateOf(folder.folderName) }
+        AlertDialog(
+            onDismissRequest = { renameFolderTarget = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("إعادة تسمية المجلد", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("اسم المجلد الجديد") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = newName.trim()
+                    if (clean.isNotEmpty()) onRenameFolder(folder, clean)
+                    renameFolderTarget = null
+                }) {
+                    Text("حفظ", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameFolderTarget = null }) {
+                    Text("إلغاء", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        )
+    }
+
+    skipIntroSeriesTarget?.let { series ->
+        var secValue by remember(series.key) {
+            mutableStateOf(settings.effectiveSkipIntroSeconds(series.key).toFloat())
+        }
+        AlertDialog(
+            onDismissRequest = { skipIntroSeriesTarget = null },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("تخطي المقدمة — ${series.title}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        if (secValue.toInt() == 0) "إيقاف زر تخطي المقدمة لهذا المسلسل"
+                        else "${secValue.toInt()} ثانية",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Slider(
+                        value = secValue,
+                        onValueChange = { secValue = ((it / 5f).toInt() * 5).toFloat() },
+                        valueRange = 0f..180f,
+                        steps = 35,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSetSeriesSkipIntro(series.key, secValue.toInt())
+                    skipIntroSeriesTarget = null
+                }) {
+                    Text("حفظ", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { skipIntroSeriesTarget = null }) {
+                    Text("إلغاء", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        )
+    }
+
+    if (showStreamDialog) {
+        var urlText by remember { mutableStateOf("https://") }
+        AlertDialog(
+            onDismissRequest = { showStreamDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("تشغيل رابط بث مباشر", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    label = { Text("رابط فيديو / صوت / HLS (.m3u8)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = urlText.trim()
+                    if (clean.startsWith("http://") || clean.startsWith("https://")) {
+                        onOpenStreamUrl(clean)
+                        showStreamDialog = false
+                    }
+                }) {
+                    Text("تشغيل", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStreamDialog = false }) {
+                    Text("إلغاء", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SelectionTopBar(
+    selectedCount: Int,
+    allSelected: Boolean,
+    onClose: () -> Unit,
+    onSelectAll: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OneUiCircularIconButton(
+            icon = Icons.Default.Close,
+            contentDescription = "إلغاء",
+            onClick = onClose
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "تم تحديد $selectedCount",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onSelectAll) {
+            Icon(Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (allSelected) "إلغاء الكل" else "تحديد الكل", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun SelectionActionBar(
+    enabled: Boolean,
+    onMarkWatched: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            OneUiPillButton(
+                text = "مشاهَد",
+                onClick = onMarkWatched,
+                enabled = enabled,
+                leadingIcon = Icons.Default.CheckCircle,
+                filled = false
+            )
+            OneUiPillButton(
+                text = "مشاركة",
+                onClick = onShare,
+                enabled = enabled,
+                leadingIcon = Icons.Default.Share,
+                filled = false
+            )
+            OneUiPillButton(
+                text = "حذف",
+                onClick = onDelete,
+                enabled = enabled,
+                leadingIcon = Icons.Default.DeleteOutline,
+                filled = true
+            )
+        }
+    }
 }
 
 @Composable
@@ -598,6 +974,7 @@ private fun LibraryTopBar(
     sortField: SortField,
     sortAscending: Boolean,
     onUpdateSort: (SortField, Boolean) -> Unit,
+    onOpenStreamUrl: () -> Unit,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -702,16 +1079,28 @@ private fun LibraryTopBar(
             }
 
             if (!inDetail) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
+                OneUiCircularIconButton(
+                    icon = Icons.Default.Link,
+                    contentDescription = "رابط بث مباشر",
+                    size = 38.dp,
+                    iconSize = 19.dp,
+                    onClick = onOpenStreamUrl
+                )
+                Spacer(Modifier.width(6.dp))
                 OneUiCircularIconButton(
                     icon = Icons.Default.Refresh,
                     contentDescription = "تحديث",
+                    size = 38.dp,
+                    iconSize = 19.dp,
                     onClick = onRefresh
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 OneUiCircularIconButton(
                     icon = Icons.Default.Settings,
                     contentDescription = "الإعدادات",
+                    size = 38.dp,
+                    iconSize = 19.dp,
                     onClick = onOpenSettings
                 )
             }
@@ -1020,12 +1409,22 @@ private fun ContinueWatchingCard(
 private fun SeriesCard(
     series: SeriesGroup,
     showThumbnail: Boolean,
+    isFolderLocked: Boolean,
     onClick: () -> Unit,
-    onPlayNext: () -> Unit
+    onPlayNext: () -> Unit,
+    onMarkAllWatched: () -> Unit,
+    onResetSeries: () -> Unit,
+    onEditSkipIntro: () -> Unit,
+    onShareSeries: () -> Unit,
+    onLockFolder: () -> Unit,
+    onUnlockFolder: () -> Unit
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val allWatched = series.episodes.isNotEmpty() && series.watchedCount == series.episodes.size
     OneUiCard(
         modifier = Modifier.fillMaxWidth(),
-        onClick = onClick
+        onClick = onClick,
+        onLongClick = { menuOpen = true }
     ) {
         Row(
             modifier = Modifier
@@ -1095,10 +1494,10 @@ private fun SeriesCard(
                     trackColor = MaterialTheme.colorScheme.outlineVariant
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer)
                     .clickable(onClick = onPlayNext),
@@ -1109,6 +1508,72 @@ private fun SeriesCard(
                     contentDescription = "تشغيل الحلقة التالية",
                     tint = MaterialTheme.colorScheme.primary
                 )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "خيارات المسلسل",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = RoundedCornerShape(22.dp),
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (allWatched) "تحديد الكل كغير مشاهَد" else "تحديد الكل كمشاهَد") },
+                        leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onMarkAllWatched()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("تصفير تقدم المسلسل") },
+                        onClick = {
+                            menuOpen = false
+                            onResetSeries()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("مدة تخطي المقدمة...") },
+                        leadingIcon = { Icon(Icons.Default.FastForward, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onEditSkipIntro()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("مشاركة الحلقات") },
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onShareSeries()
+                        }
+                    )
+                    if (isFolderLocked) {
+                        DropdownMenuItem(
+                            text = { Text("إلغاء حماية المجلد") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onUnlockFolder()
+                            }
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("قفل مجلد المسلسل") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onLockFolder()
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1134,6 +1599,7 @@ private fun FolderCard(
     onLock: () -> Unit,
     onRemoveLock: () -> Unit,
     onHide: () -> Unit,
+    onRename: () -> Unit,
     onShare: () -> Unit,
     onDetails: () -> Unit,
     onDelete: () -> Unit
@@ -1210,6 +1676,16 @@ private fun FolderCard(
                             onDetails()
                         }
                     )
+                    if (!isLocked) {
+                        DropdownMenuItem(
+                            text = { Text("إعادة تسمية المجلد") },
+                            leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onRename()
+                            }
+                        )
+                    }
                     if (isLocked) {
                         DropdownMenuItem(
                             text = { Text("إلغاء حماية المجلد") },
@@ -1264,9 +1740,13 @@ private fun FolderCard(
 private fun MediaRowCard(
     item: MediaItemModel,
     settings: AppSettings,
+    selectionMode: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
+    onStartMultiSelect: () -> Unit,
     onToggleWatched: () -> Unit,
     onResetProgress: () -> Unit,
+    onRename: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1275,8 +1755,9 @@ private fun MediaRowCard(
 
     OneUiCard(
         modifier = Modifier.fillMaxWidth(),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         onClick = onClick,
-        onLongClick = { menuOpen = true }
+        onLongClick = { if (selectionMode) onClick() else menuOpen = true }
     ) {
         Row(
             modifier = Modifier
@@ -1284,6 +1765,28 @@ private fun MediaRowCard(
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .width(if (item.isAudio) 60.dp else 122.dp)
@@ -1404,58 +1907,76 @@ private fun MediaRowCard(
                     )
                 }
             }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = "خيارات",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (item.isWatched) "تحديد كغير مشاهَد" else "تحديد كمشاهَد") },
-                        onClick = {
-                            menuOpen = false
-                            onToggleWatched()
-                        }
-                    )
-                    if (item.progressFraction > 0f || item.isWatched) {
+            if (!selectionMode) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "خيارات",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        shape = RoundedCornerShape(22.dp),
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
                         DropdownMenuItem(
-                            text = { Text("تصفير التقدم") },
+                            text = { Text("تحديد متعدد") },
+                            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
                             onClick = {
                                 menuOpen = false
-                                onResetProgress()
+                                onStartMultiSelect()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (item.isWatched) "تحديد كغير مشاهَد" else "تحديد كمشاهَد") },
+                            onClick = {
+                                menuOpen = false
+                                onToggleWatched()
+                            }
+                        )
+                        if (item.progressFraction > 0f || item.isWatched) {
+                            DropdownMenuItem(
+                                text = { Text("تصفير التقدم") },
+                                onClick = {
+                                    menuOpen = false
+                                    onResetProgress()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("إعادة تسمية") },
+                            leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onRename()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("مشاركة") },
+                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onShare()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("حذف الملف", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
                             }
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("مشاركة") },
-                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onShare()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("حذف الملف", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onDelete()
-                        }
-                    )
                 }
             }
         }

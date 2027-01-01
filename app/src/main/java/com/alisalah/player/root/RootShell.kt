@@ -64,8 +64,21 @@ object RootShell {
         run("rm -f -- $quoted && [ ! -e $quoted ]", 15_000L).exitCode == 0
     }
 
-    /** نسخ ملف لا يستطيع التطبيق قراءته إلى ملف محلي (كاش) عبر الروت. */
-    suspend fun copyFileTo(sourcePath: String, destination: File): Boolean = withContext(Dispatchers.IO) {
+    /** إعادة تسمية ملف أو مجلد عبر الروت بدون استبدال هدف موجود. */
+    suspend fun renamePath(oldPath: String, newPath: String): Boolean = withContext(Dispatchers.IO) {
+        if (oldPath == newPath || oldPath.isBlank() || newPath.isBlank()) return@withContext false
+        val qOld = shellQuote(oldPath)
+        val qNew = shellQuote(newPath)
+        run("mv -n -- $qOld $qNew && [ -e $qNew ] && [ ! -e $qOld ]", 15_000L).exitCode == 0
+    }
+
+    /** نسخ ملف لا يستطيع التطبيق قراءته إلى ملف محلي (كاش) عبر الروت مع إبلاغ التقدّم. */
+    suspend fun copyFileTo(
+        sourcePath: String,
+        destination: File,
+        expectedSize: Long = 0L,
+        onProgress: ((copiedBytes: Long, totalBytes: Long) -> Unit)? = null
+    ): Boolean = withContext(Dispatchers.IO) {
         val parent = destination.parentFile ?: return@withContext false
         if (!parent.exists()) parent.mkdirs()
         val temp = File(parent, destination.name + ".part")
@@ -77,9 +90,23 @@ object RootShell {
             runCatching { process.outputStream.close() }
             val copyThread = Thread {
                 runCatching {
+                    val buf = ByteArray(64 * 1024)
+                    var copied = 0L
+                    var lastEmit = 0L
                     process.inputStream.use { input ->
                         temp.outputStream().use { output ->
-                            input.copyTo(output, 64 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                output.write(buf, 0, read)
+                                copied += read
+                                val now = System.currentTimeMillis()
+                                if (onProgress != null && now - lastEmit >= 120L) {
+                                    lastEmit = now
+                                    onProgress(copied, expectedSize)
+                                }
+                            }
+                            if (onProgress != null) onProgress(copied, expectedSize.coerceAtLeast(copied))
                         }
                     }
                 }

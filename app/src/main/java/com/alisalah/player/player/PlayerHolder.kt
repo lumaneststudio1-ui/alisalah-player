@@ -10,21 +10,35 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.alisalah.player.PlayerApplication
 import com.alisalah.player.data.settings.DecoderMode
+import com.alisalah.player.data.settings.PlayerRepeatMode
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.root.RootMediaCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 @OptIn(UnstableApi::class)
 object PlayerHolder {
     private var exoPlayer: ExoPlayer? = null
     private var trackSelector: DefaultTrackSelector? = null
     private var builtDecoderMode: DecoderMode? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     val audioEffects = AudioEffectsManager()
+    val audioDelayProcessor = AudioDelayProcessor()
 
     private val _playlist = MutableStateFlow<List<MediaItemModel>>(emptyList())
     val playlist: StateFlow<List<MediaItemModel>> = _playlist.asStateFlow()
@@ -35,12 +49,31 @@ object PlayerHolder {
     private val _isBackgroundMode = MutableStateFlow(false)
     val isBackgroundMode: StateFlow<Boolean> = _isBackgroundMode.asStateFlow()
 
+    private val _volumeKeyEvents = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    val volumeKeyEvents: SharedFlow<Int> = _volumeKeyEvents.asSharedFlow()
+
+    /** آخر لغة مسار صوت اختارها المستخدم خلال الجلسة لتطبيقها تلقائياً على الحلقات التالية. */
+    @Volatile
+    var preferredAudioLanguage: String? = null
+
+    /** خطّاف اختياري يربطه PlayerScreen لتحديث حالته عند التنقل من الإشعار أو البلوتوث. */
+    @Volatile
+    var loadRequestHandler: ((Int) -> Unit)? = null
+
     val currentItem: MediaItemModel?
         get() = _playlist.value.getOrNull(_currentIndex.value)
 
     fun getTrackSelector(): DefaultTrackSelector? = trackSelector
 
     fun getExistingPlayer(): ExoPlayer? = exoPlayer
+
+    fun emitVolumeKey(direction: Int) {
+        _volumeKeyEvents.tryEmit(direction)
+    }
+
+    fun setAudioDelayMs(ms: Int) {
+        audioDelayProcessor.delayMs = ms
+    }
 
     fun getOrCreatePlayer(context: Context, decoderMode: DecoderMode? = null): ExoPlayer {
         val app = context.applicationContext as PlayerApplication
@@ -68,7 +101,19 @@ object PlayerHolder {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
         }
-        val renderersFactory = DefaultRenderersFactory(context.applicationContext).apply {
+        val renderersFactory = object : DefaultRenderersFactory(context.applicationContext) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessors(arrayOf(audioDelayProcessor))
+                    .build()
+            }
+        }.apply {
             val extMode = when (desiredMode) {
                 DecoderMode.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
                 DecoderMode.PREFER_HW -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
@@ -82,6 +127,8 @@ object PlayerHolder {
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
+
+        audioDelayProcessor.delayMs = app.settings.current.audioDelayMs
 
         val player = ExoPlayer.Builder(context.applicationContext, renderersFactory)
             .setTrackSelector(selector)
@@ -126,6 +173,79 @@ object PlayerHolder {
         _isBackgroundMode.value = enabled
     }
 
+    fun computeNextIndex(
+        repeatMode: PlayerRepeatMode,
+        shuffleEnabled: Boolean,
+        fromAutoEnd: Boolean = false
+    ): Int? {
+        val list = _playlist.value
+        if (list.isEmpty()) return null
+        val cur = _currentIndex.value
+        if (fromAutoEnd && repeatMode == PlayerRepeatMode.ONE) return cur
+        if (list.size == 1) {
+            return if (repeatMode == PlayerRepeatMode.ALL || repeatMode == PlayerRepeatMode.ONE) cur else null
+        }
+        if (shuffleEnabled) {
+            val candidates = list.indices.filter { it != cur }
+            return candidates.getOrNull(Random.nextInt(candidates.size))
+        }
+        return when {
+            cur < list.lastIndex -> cur + 1
+            repeatMode == PlayerRepeatMode.ALL -> 0
+            else -> null
+        }
+    }
+
+    fun computePrevIndex(repeatMode: PlayerRepeatMode): Int? {
+        val list = _playlist.value
+        if (list.isEmpty()) return null
+        val cur = _currentIndex.value
+        if (cur > 0) return cur - 1
+        return if (repeatMode == PlayerRepeatMode.ALL && list.size > 1) list.lastIndex else null
+    }
+
+    /** طلب التنقل لحلقة أخرى سواء من PlayerScreen أو من أزرار الإشعار وسماعات البلوتوث. */
+    fun requestSkipTo(context: Context, targetIndex: Int) {
+        val list = _playlist.value
+        if (targetIndex !in list.indices) return
+        val handler = loadRequestHandler
+        if (handler != null) {
+            handler(targetIndex)
+            return
+        }
+        val app = context.applicationContext as PlayerApplication
+        serviceScope.launch {
+            playAtIndex(context.applicationContext, targetIndex, app.settings.current.autoResume)
+        }
+    }
+
+    suspend fun playAtIndex(
+        context: Context,
+        index: Int,
+        autoResume: Boolean
+    ): MediaItemModel? {
+        val app = context.applicationContext as PlayerApplication
+        val list = _playlist.value
+        if (index !in list.indices) return null
+        val item = list[index]
+        _currentIndex.value = index
+        val player = getOrCreatePlayer(context.applicationContext)
+        val saved = app.database.historyDao().getByUri(item.uri)
+        val mediaItem = buildMediaItem(context.applicationContext, item)
+        val resumePos = if (autoResume && saved != null && !saved.watched && saved.positionMs > 3000L) {
+            saved.positionMs
+        } else 0L
+        player.setMediaItem(mediaItem, resumePos)
+        player.setPlaybackSpeed(
+            if (app.settings.current.rememberSpeedPerFile && saved != null) saved.playbackSpeed
+            else app.settings.current.defaultSpeed
+        )
+        player.prepare()
+        player.playWhenReady = true
+        audioEffects.attachToSession(player.audioSessionId)
+        return item
+    }
+
     suspend fun buildMediaItem(context: Context, item: MediaItemModel): MediaItem {
         val playableUri = if (item.isRootFile) {
             val cached = RootMediaCache.prepare(context.applicationContext, item)
@@ -147,6 +267,7 @@ object PlayerHolder {
     }
 
     fun releaseAll() {
+        loadRequestHandler = null
         audioEffects.release()
         exoPlayer?.release()
         exoPlayer = null

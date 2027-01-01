@@ -15,25 +15,35 @@ class MediaScanner(private val context: Context) {
     @Volatile
     private var rootCache: RootScanResult? = null
 
-    suspend fun scanVideos(rootEnabled: Boolean = false): List<MediaItemModel> {
+    @Volatile
+    private var rootCacheKey: Set<String> = emptySet()
+
+    suspend fun scanVideos(
+        rootEnabled: Boolean = false,
+        customRootFolders: Set<String> = emptySet()
+    ): List<MediaItemModel> {
         val base = queryVideos()
         if (!rootEnabled) return base
-        return mergeWithRoot(base, getRootScan()?.videos.orEmpty())
+        return mergeWithRoot(base, getRootScan(customRootFolders)?.videos.orEmpty())
     }
 
-    suspend fun scanAudio(rootEnabled: Boolean = false): List<MediaItemModel> {
+    suspend fun scanAudio(
+        rootEnabled: Boolean = false,
+        customRootFolders: Set<String> = emptySet()
+    ): List<MediaItemModel> {
         val base = queryAudio()
         if (!rootEnabled) return base
-        return mergeWithRoot(base, getRootScan()?.audio.orEmpty())
+        return mergeWithRoot(base, getRootScan(customRootFolders)?.audio.orEmpty())
     }
 
-    private suspend fun getRootScan(): RootScanResult? {
+    private suspend fun getRootScan(customRootFolders: Set<String>): RootScanResult? {
         val now = System.currentTimeMillis()
         rootCache?.let { cached ->
-            if (now - rootCacheAt < 3_000L) return cached
+            if (now - rootCacheAt < 3_000L && rootCacheKey == customRootFolders) return cached
         }
-        val result = RootMediaScanner.scan() ?: return null
+        val result = RootMediaScanner.scan(customRootFolders) ?: return null
         rootCache = result
+        rootCacheKey = customRootFolders
         rootCacheAt = System.currentTimeMillis()
         return result
     }

@@ -22,10 +22,12 @@ object VideoFramePreview {
                 val retriever = MediaMetadataRetriever()
                 try {
                     val uri = Uri.parse(uriString)
-                    if (uri.scheme == "rootfile") {
-                        val path = uri.path ?: uriString.removePrefix(MediaItemModel.ROOT_URI_PREFIX)
+                    if (uriString.startsWith(MediaItemModel.ROOT_URI_PREFIX)) {
+                        val path = uriString.removePrefix(MediaItemModel.ROOT_URI_PREFIX)
                         val cached = RootMediaCache.existingFile(context, path) ?: return@withContext null
                         retriever.setDataSource(cached.absolutePath)
+                    } else if (uriString.startsWith("http://") || uriString.startsWith("https://")) {
+                        return@withContext null
                     } else if (uri.scheme.isNullOrEmpty() || uri.scheme == "file") {
                         retriever.setDataSource(uri.path ?: uriString)
                     } else {
