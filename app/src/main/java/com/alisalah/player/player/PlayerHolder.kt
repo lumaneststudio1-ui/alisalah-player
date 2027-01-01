@@ -64,6 +64,12 @@ object PlayerHolder {
     @Volatile
     var loadRequestHandler: ((Int) -> Unit)? = null
 
+    /** خطّاف يربطه PlaybackService لإعادة ربط الجلسة إذا أُعيد بناء ExoPlayer (تغيير المحرّك). */
+    @Volatile
+    var onPlayerRebuilt: (() -> Unit)? = null
+
+    private var appContextRef: Context? = null
+
     val currentItem: MediaItemModel?
         get() = _playlist.value.getOrNull(_currentIndex.value)
 
@@ -79,13 +85,34 @@ object PlayerHolder {
         audioDelayProcessor.delayMs = ms
     }
 
+    /** مزامنة وضع التكرار الفعلي على ExoPlayer (مع تعطيله مؤقتاً عند مؤقت النوم «نهاية الحلقة»). */
+    fun syncRepeatMode(repeatMode: PlayerRepeatMode, sleepEndOfItem: Boolean) {
+        val player = exoPlayer ?: return
+        player.repeatMode = if (!sleepEndOfItem && repeatMode == PlayerRepeatMode.ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+    }
+
+    fun syncRepeatModeFromCurrent() {
+        val ctx = appContextRef ?: return
+        val app = ctx.applicationContext as PlayerApplication
+        syncRepeatMode(
+            repeatMode = app.settings.current.repeatMode,
+            sleepEndOfItem = SleepTimer.state.value.mode == SleepTimerMode.END_OF_ITEM
+        )
+    }
+
     fun getOrCreatePlayer(context: Context, decoderMode: DecoderMode? = null): ExoPlayer {
         val app = context.applicationContext as PlayerApplication
+        appContextRef = app
         val desiredMode = decoderMode ?: app.settings.current.decoderMode
         val existing = exoPlayer
         if (existing != null && builtDecoderMode == desiredMode) {
             return existing
         }
+        val wasRebuilt = existing != null
 
         // Rebuild preserving playback state if decoder mode changed
         val prevPosition = existing?.currentPosition ?: 0L
@@ -147,7 +174,62 @@ object PlayerHolder {
             override fun onIsPlayingChanged(playing: Boolean) {
                 _isPlaying.value = playing
             }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state != Player.STATE_ENDED) return
+                // عند عمل التطبيق بالخلفية (بدون PlayerScreen) نُكمل التكرار أو الحلقة التالية تلقائياً
+                if (loadRequestHandler != null) return
+                if (SleepTimer.onItemEnded()) return
+                val mode = app.settings.current.repeatMode
+                when (mode) {
+                    PlayerRepeatMode.ONE -> {
+                        player.seekTo(0L)
+                        player.playWhenReady = true
+                    }
+                    PlayerRepeatMode.ALL -> {
+                        val list = _playlist.value
+                        if (list.size <= 1) {
+                            player.seekTo(0L)
+                            player.playWhenReady = true
+                        } else {
+                            val nextIdx = computeNextIndex(
+                                repeatMode = mode,
+                                shuffleEnabled = app.settings.current.shuffleEnabled,
+                                fromAutoEnd = true
+                            )
+                            if (nextIdx != null) {
+                                serviceScope.launch {
+                                    playAtIndex(app, nextIdx, autoResume = false)
+                                }
+                            }
+                        }
+                    }
+                    PlayerRepeatMode.OFF -> {
+                        if (app.settings.current.autoPlayNext) {
+                            val nextIdx = computeNextIndex(
+                                repeatMode = mode,
+                                shuffleEnabled = app.settings.current.shuffleEnabled,
+                                fromAutoEnd = true
+                            )
+                            if (nextIdx != null) {
+                                serviceScope.launch {
+                                    playAtIndex(app, nextIdx, autoResume = false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         })
+
+        player.repeatMode = if (
+            app.settings.current.repeatMode == PlayerRepeatMode.ONE &&
+            SleepTimer.state.value.mode != SleepTimerMode.END_OF_ITEM
+        ) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
 
         player.setPlaybackSpeed(prevSpeed)
         audioEffects.setEqualizer(app.settings.current.eqEnabled, app.settings.current.eqBandsMb)
@@ -165,6 +247,9 @@ object PlayerHolder {
         exoPlayer = player
         trackSelector = selector
         builtDecoderMode = desiredMode
+        if (wasRebuilt) {
+            onPlayerRebuilt?.invoke()
+        }
         return player
     }
 

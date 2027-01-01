@@ -6,10 +6,12 @@ import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.alisalah.player.MainActivity
 import com.alisalah.player.PlayerApplication
+import com.alisalah.player.R
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -17,8 +19,28 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(CHANNEL_ID)
+            .setChannelName(R.string.app_name)
+            .setNotificationId(NOTIFICATION_ID)
+            .build()
+        notificationProvider.setSmallIcon(R.drawable.ic_notif_player)
+        setMediaNotificationProvider(notificationProvider)
+
+        buildAndAttachSession()
+        PlayerHolder.onPlayerRebuilt = {
+            buildAndAttachSession()
+        }
+    }
+
+    private fun buildAndAttachSession() {
         val app = applicationContext as PlayerApplication
         val basePlayer = PlayerHolder.getOrCreatePlayer(this)
+
+        mediaSession?.let { old ->
+            runCatching { removeSession(old) }
+            runCatching { old.release() }
+        }
 
         // ربط قائمة التشغيل كاملة بأزرار الإشعار والبلوتوث (السابق / التالي)
         val sessionPlayer = object : ForwardingPlayer(basePlayer) {
@@ -96,9 +118,23 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        mediaSession = MediaSession.Builder(this, sessionPlayer)
+        val session = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(pendingIntent)
             .build()
+        mediaSession = session
+        // مهم جداً في Media3: بدون addSession لا يعرف MediaNotificationManager بالجلسة ولا يظهر الإشعار في الستارة
+        addSession(session)
+        onUpdateNotification(session, false)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        mediaSession?.let { session ->
+            if (session.player.mediaItemCount > 0) {
+                onUpdateNotification(session, false)
+            }
+        }
+        return result
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -113,14 +149,18 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
-            release()
-            mediaSession = null
+        PlayerHolder.onPlayerRebuilt = null
+        mediaSession?.let { session ->
+            runCatching { removeSession(session) }
+            runCatching { session.release() }
         }
+        mediaSession = null
         super.onDestroy()
     }
 
     companion object {
         const val EXTRA_OPEN_PLAYER = "extra_open_player"
+        private const val CHANNEL_ID = "alisalah_playback_channel"
+        private const val NOTIFICATION_ID = 2001
     }
 }

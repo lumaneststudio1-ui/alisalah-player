@@ -107,6 +107,7 @@ object SleepTimer {
             remainingMs = 0L,
             totalMs = 0L
         )
+        PlayerHolder.syncRepeatModeFromCurrent()
     }
 
     fun cancel() {
@@ -118,6 +119,7 @@ object SleepTimer {
             remainingMs = 0L,
             totalMs = 0L
         )
+        PlayerHolder.syncRepeatModeFromCurrent()
     }
 
     private fun restoreVolume() {
@@ -140,6 +142,7 @@ object SleepTimer {
             fadeOutEnabled = current.fadeOutEnabled,
             finishedEvent = current.finishedEvent + 1L
         )
+        PlayerHolder.syncRepeatModeFromCurrent()
         return true
     }
 }

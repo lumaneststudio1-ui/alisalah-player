@@ -441,12 +441,18 @@ fun PlayerScreen(
         }
     }
 
-    // Apply EQ & Audio Delay reactively
+    // Apply EQ, Audio Delay & Native Repeat Mode reactively
     LaunchedEffect(settings.eqEnabled, settings.eqBandsMb) {
         PlayerHolder.audioEffects.setEqualizer(settings.eqEnabled, settings.eqBandsMb)
     }
     LaunchedEffect(settings.audioDelayMs) {
         PlayerHolder.setAudioDelayMs(settings.audioDelayMs)
+    }
+    LaunchedEffect(player, settings.repeatMode, sleepState.mode) {
+        PlayerHolder.syncRepeatMode(
+            repeatMode = settings.repeatMode,
+            sleepEndOfItem = sleepState.mode == SleepTimerMode.END_OF_ITEM
+        )
     }
 
     // Initial playback load if player doesn't match active playlist item
@@ -496,14 +502,20 @@ fun PlayerScreen(
                     } else if (latestSettings.repeatMode == PlayerRepeatMode.ONE) {
                         player.seekTo(0L)
                         player.playWhenReady = true
+                    } else if (latestSettings.repeatMode == PlayerRepeatMode.ALL && playlist.size <= 1) {
+                        player.seekTo(0L)
+                        player.playWhenReady = true
                     } else {
                         val nextIdx = PlayerHolder.computeNextIndex(
                             repeatMode = latestSettings.repeatMode,
                             shuffleEnabled = latestSettings.shuffleEnabled,
                             fromAutoEnd = true
                         )
-                        if (nextIdx != null && latestSettings.autoPlayNext) {
-                            autoNextCountdown = if (currentItem?.isAudio == true) 1 else 5
+                        val shouldAdvance = nextIdx != null && (
+                            latestSettings.repeatMode == PlayerRepeatMode.ALL || latestSettings.autoPlayNext
+                        )
+                        if (shouldAdvance) {
+                            autoNextCountdown = if (currentItem?.isAudio == true || latestSettings.repeatMode == PlayerRepeatMode.ALL) 1 else 5
                         } else {
                             controlsVisible = true
                         }
@@ -599,7 +611,7 @@ fun PlayerScreen(
                     shuffleEnabled = latestSettings.shuffleEnabled,
                     fromAutoEnd = true
                 )
-                if (nextIdx != null) loadPlaylistItem(nextIdx)
+                if (nextIdx != null) loadPlaylistItem(nextIdx, autoResume = false)
             } else {
                 autoNextCountdown -= 1
             }
