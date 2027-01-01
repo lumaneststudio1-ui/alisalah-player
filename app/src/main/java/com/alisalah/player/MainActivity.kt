@@ -574,6 +574,8 @@ class MainActivity : FragmentActivity() {
 
             val leavePlayerToLibrary: () -> Unit = {
                 val player = PlayerHolder.getExistingPlayer()
+                PlayerHolder.isForegroundVideoVisible = false
+                PlayerHolder.setVideoTrackEnabled(false)
                 if (settings.backgroundPlayOnHome && player != null && (player.isPlaying || player.playWhenReady)) {
                     PlayerHolder.setBackgroundMode(true)
                     startPlaybackService()
@@ -625,6 +627,8 @@ class MainActivity : FragmentActivity() {
                             onRefresh = libraryViewModel::refresh,
                             onPlayQueue = { items, index ->
                                 PlayerHolder.setBackgroundMode(false)
+                                PlayerHolder.isForegroundVideoVisible = true
+                                PlayerHolder.setVideoTrackEnabled(true)
                                 PlayerHolder.setPlaylist(items, index)
                                 startPlaybackService()
                                 currentRoute = AppRoute.PLAYER
@@ -667,6 +671,8 @@ class MainActivity : FragmentActivity() {
                             },
                             onResumeNowPlaying = {
                                 PlayerHolder.setBackgroundMode(false)
+                                PlayerHolder.isForegroundVideoVisible = true
+                                PlayerHolder.setVideoTrackEnabled(true)
                                 currentRoute = AppRoute.PLAYER
                             },
                             onToggleNowPlaying = {
@@ -703,6 +709,8 @@ class MainActivity : FragmentActivity() {
                             },
                             onEnterPip = { enterPipIfSupported() },
                             onEnterBackgroundAudio = {
+                                PlayerHolder.isForegroundVideoVisible = false
+                                PlayerHolder.setVideoTrackEnabled(false)
                                 PlayerHolder.setBackgroundMode(true)
                                 startPlaybackService()
                                 currentRoute = AppRoute.LIBRARY
@@ -775,12 +783,22 @@ class MainActivity : FragmentActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (currentRoute == AppRoute.PLAYER) {
+            PlayerHolder.isForegroundVideoVisible = true
+            PlayerHolder.setVideoTrackEnabled(true)
+        }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val player = PlayerHolder.getExistingPlayer()
         val active = player != null && (player.isPlaying || player.playWhenReady)
         if (!active) return
         if (app.settings.current.backgroundPlayOnHome) {
+            PlayerHolder.isForegroundVideoVisible = false
+            PlayerHolder.setVideoTrackEnabled(false)
             PlayerHolder.setBackgroundMode(true)
             startPlaybackService()
         } else if (currentRoute == AppRoute.PLAYER &&
@@ -794,6 +812,10 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
+            if (!isInPipMode) {
+                PlayerHolder.isForegroundVideoVisible = false
+                PlayerHolder.setVideoTrackEnabled(false)
+            }
             libraryViewModel.relockAll()
         }
     }
@@ -801,7 +823,11 @@ class MainActivity : FragmentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
-        if (isInPictureInPictureMode) updatePipParamsIfActive()
+        if (isInPictureInPictureMode) {
+            PlayerHolder.isForegroundVideoVisible = true
+            PlayerHolder.setVideoTrackEnabled(true)
+            updatePipParamsIfActive()
+        }
     }
 
     override fun onDestroy() {

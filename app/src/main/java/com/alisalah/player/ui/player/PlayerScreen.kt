@@ -345,10 +345,18 @@ fun PlayerScreen(
         }
     }
 
-    // ربط طلبات التنقل القادمة من الإشعار أو سماعات البلوتوث
+    // ربط طلبات التنقل القادمة من الإشعار أو سماعات البلوتوث + إدارة مسار الفيديو للخلفية
     DisposableEffect(Unit) {
+        PlayerHolder.isForegroundVideoVisible = true
+        PlayerHolder.setVideoTrackEnabled(true)
         PlayerHolder.loadRequestHandler = { idx -> loadPlaylistItem(idx) }
-        onDispose { PlayerHolder.loadRequestHandler = null }
+        onDispose {
+            PlayerHolder.loadRequestHandler = null
+            if (activity?.isChangingConfigurations != true && !isInPipMode) {
+                PlayerHolder.isForegroundVideoVisible = false
+                PlayerHolder.setVideoTrackEnabled(false)
+            }
+        }
     }
 
     // مزامنة أزرار رفع/خفض الصوت الفيزيائية مع شريط ومؤشر الصوت داخل المشغّل

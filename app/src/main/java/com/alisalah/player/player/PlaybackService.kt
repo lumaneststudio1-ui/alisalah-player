@@ -124,15 +124,16 @@ class PlaybackService : MediaSessionService() {
         mediaSession = session
         // مهم جداً في Media3: بدون addSession لا يعرف MediaNotificationManager بالجلسة ولا يظهر الإشعار في الستارة
         addSession(session)
-        onUpdateNotification(session, false)
+        if (session.player.mediaItemCount > 0) {
+            onUpdateNotification(session, false)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val result = super.onStartCommand(intent, flags, startId)
-        mediaSession?.let { session ->
-            if (session.player.mediaItemCount > 0) {
-                onUpdateNotification(session, false)
-            }
+        val session = mediaSession
+        if (session == null || session.player.mediaItemCount == 0) {
+            return START_NOT_STICKY
         }
         return result
     }

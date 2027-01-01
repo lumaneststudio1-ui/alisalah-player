@@ -7,6 +7,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -68,6 +69,16 @@ object PlayerHolder {
     @Volatile
     var onPlayerRebuilt: (() -> Unit)? = null
 
+    /** هل واجهة عرض الفيديو ظاهرة الآن أمام المستخدم (أو في PiP). */
+    @Volatile
+    var isForegroundVideoVisible: Boolean = false
+
+    @Volatile
+    private var videoTrackEnabled: Boolean = true
+
+    @Volatile
+    private var recoveredVideoErrorForUri: String? = null
+
     private var appContextRef: Context? = null
 
     val currentItem: MediaItemModel?
@@ -83,6 +94,19 @@ object PlayerHolder {
 
     fun setAudioDelayMs(ms: Int) {
         audioDelayProcessor.delayMs = ms
+    }
+
+    /**
+     * تعطيل/تفعيل مسار الفيديو لتجنّب فشل c2.qti.avc.decoder واستنزاف الرام عند العمل بالخلفية
+     * أو إطفاء الشاشة، مع بقاء الصوت والإشعار والتكرار شغّالة بدون انقطاع.
+     */
+    fun setVideoTrackEnabled(enabled: Boolean) {
+        if (videoTrackEnabled == enabled) return
+        videoTrackEnabled = enabled
+        val selector = trackSelector ?: return
+        selector.parameters = selector.parameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+            .build()
     }
 
     /** مزامنة وضع التكرار الفعلي على ExoPlayer (مع تعطيله مؤقتاً عند مؤقت النوم «نهاية الحلقة»). */
@@ -128,8 +152,10 @@ object PlayerHolder {
 
         val selector = DefaultTrackSelector(context.applicationContext).apply {
             // الترجمة أُزيلت من التطبيق: تعطيل أي مسارات نصية مدمجة نهائياً
+            // واحترام حالة مسار الفيديو (معطّل أثناء الخلفية لتحرير الكودك العتادي والرام)
             parameters = parameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !videoTrackEnabled)
                 .build()
         }
         val renderersFactory = object : DefaultRenderersFactory(context.applicationContext) {
@@ -173,6 +199,25 @@ object PlayerHolder {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 _isPlaying.value = playing
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // تعافٍ تلقائي من خطأ كودك الفيديو في الخلفية: تعطيل الفيديو ومواصلة الصوت فوراً
+                val activeUri = player.currentMediaItem?.mediaId ?: return
+                val isVideoCodecFailure = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                    (error.message?.contains("Video", ignoreCase = true) == true)
+                if (!isForegroundVideoVisible && videoTrackEnabled && isVideoCodecFailure &&
+                    recoveredVideoErrorForUri != activeUri
+                ) {
+                    recoveredVideoErrorForUri = activeUri
+                    val resumePos = player.currentPosition.coerceAtLeast(0L)
+                    setVideoTrackEnabled(false)
+                    player.seekTo(resumePos)
+                    player.prepare()
+                    player.playWhenReady = true
+                }
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -325,6 +370,7 @@ object PlayerHolder {
         if (index !in list.indices) return null
         val item = list[index]
         _currentIndex.value = index
+        recoveredVideoErrorForUri = null
         val player = getOrCreatePlayer(context.applicationContext)
         val saved = app.database.historyDao().getByUri(item.uri)
         val mediaItem = buildMediaItem(context.applicationContext, item)
@@ -369,6 +415,8 @@ object PlayerHolder {
         _currentIndex.value = 0
         _isPlaying.value = false
         _isBackgroundMode.value = false
+        recoveredVideoErrorForUri = null
+        setVideoTrackEnabled(true)
     }
 
     fun releaseAll() {
@@ -380,5 +428,8 @@ object PlayerHolder {
         builtDecoderMode = null
         _isPlaying.value = false
         _isBackgroundMode.value = false
+        isForegroundVideoVisible = false
+        videoTrackEnabled = true
+        recoveredVideoErrorForUri = null
     }
 }
