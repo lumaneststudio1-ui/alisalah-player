@@ -7,6 +7,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -48,6 +49,9 @@ object PlayerHolder {
 
     private val _isBackgroundMode = MutableStateFlow(false)
     val isBackgroundMode: StateFlow<Boolean> = _isBackgroundMode.asStateFlow()
+
+    private val _isPlaying = MutableStateFlow(false)
+    val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
     private val _volumeKeyEvents = MutableSharedFlow<Int>(extraBufferCapacity = 8)
     val volumeKeyEvents: SharedFlow<Int> = _volumeKeyEvents.asSharedFlow()
@@ -134,9 +138,16 @@ object PlayerHolder {
             .setTrackSelector(selector)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setSeekBackIncrementMs(app.settings.current.doubleTapSeekSeconds * 1000L)
             .setSeekForwardIncrementMs(app.settings.current.doubleTapSeekSeconds * 1000L)
             .build()
+
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                _isPlaying.value = playing
+            }
+        })
 
         player.setPlaybackSpeed(prevSpeed)
         audioEffects.setEqualizer(app.settings.current.eqEnabled, app.settings.current.eqBandsMb)
@@ -266,6 +277,15 @@ object PlayerHolder {
             .build()
     }
 
+    fun stopPlaybackAndClear() {
+        exoPlayer?.pause()
+        exoPlayer?.clearMediaItems()
+        _playlist.value = emptyList()
+        _currentIndex.value = 0
+        _isPlaying.value = false
+        _isBackgroundMode.value = false
+    }
+
     fun releaseAll() {
         loadRequestHandler = null
         audioEffects.release()
@@ -273,6 +293,7 @@ object PlayerHolder {
         exoPlayer = null
         trackSelector = null
         builtDecoderMode = null
+        _isPlaying.value = false
         _isBackgroundMode.value = false
     }
 }

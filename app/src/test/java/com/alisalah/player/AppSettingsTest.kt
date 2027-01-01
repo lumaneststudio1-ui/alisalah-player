@@ -51,6 +51,22 @@ class AppSettingsTest {
     @Test
     fun defaultSystemBarsModeKeepsBarsVisible() {
         assertEquals(SystemBarsMode.ALWAYS_VISIBLE, AppSettings().systemBarsMode)
+        assertTrue(AppSettings().backgroundPlayOnHome)
+        assertFalse(AppSettings().autoPipOnExit)
+    }
+
+    @Test
+    fun preV5JsonMigratesToBackgroundPlaybackByDefault() {
+        val v4 = """{"version":4,"backgroundPlayOnHome":false,"autoPipOnExit":true,"skipIntroSeconds":45}"""
+        val migrated = AppSettings.fromJson(v4)
+        assertTrue(migrated.backgroundPlayOnHome)
+        assertFalse(migrated.autoPipOnExit)
+        assertEquals(45, migrated.skipIntroSeconds)
+
+        val v5 = """{"version":5,"backgroundPlayOnHome":false,"autoPipOnExit":true}"""
+        val kept = AppSettings.fromJson(v5)
+        assertFalse(kept.backgroundPlayOnHome)
+        assertTrue(kept.autoPipOnExit)
     }
 
     @Test

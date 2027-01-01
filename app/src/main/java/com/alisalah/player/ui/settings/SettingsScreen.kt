@@ -315,15 +315,17 @@ fun SettingsScreen(
                         label = { it.labelAr }
                     ) { mode -> onUpdate { s -> s.copy(repeatMode = mode) } }
                     SwitchRow(
-                        title = "دخول PiP تلقائي عند الخروج",
-                        checked = settings.autoPipOnExit,
-                        showBadge = false
-                    ) { onUpdate { s -> s.copy(autoPipOnExit = it) } }
-                    SwitchRow(
-                        title = "إكمال الصوت بالخلفية عند الخروج",
+                        title = "استمرار التشغيل بالخلفية عند الرجوع أو الخروج",
+                        subtitle = "يبقى الفيديو أو الصوت شغّالاً عند الرجوع للمكتبة أو الخروج أو إطفاء الشاشة",
                         checked = settings.backgroundPlayOnHome,
                         showBadge = false
                     ) { onUpdate { s -> s.copy(backgroundPlayOnHome = it) } }
+                    SwitchRow(
+                        title = "دخول PiP تلقائي عند الخروج (بدل الخلفية)",
+                        subtitle = "يُفعّل تلقائياً فقط عند إيقاف التشغيل بالخلفية؛ زر PiP داخل المشغّل يعمل دائماً",
+                        checked = settings.autoPipOnExit,
+                        showBadge = false
+                    ) { onUpdate { s -> s.copy(autoPipOnExit = it) } }
                     SliderRow(
                         title = "مدة تخطي المقدمة الافتراضية",
                         valueText = "${settings.skipIntroSeconds} ثانية",

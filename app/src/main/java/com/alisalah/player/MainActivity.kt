@@ -118,6 +118,7 @@ class MainActivity : FragmentActivity() {
             }
             val libraryState by libraryViewModel.uiState.collectAsState()
             val backgroundMode by PlayerHolder.isBackgroundMode.collectAsState()
+            val isNowPlaying by PlayerHolder.isPlaying.collectAsState()
             val currentPlaylist by PlayerHolder.playlist.collectAsState()
             val currentIdx by PlayerHolder.currentIndex.collectAsState()
 
@@ -558,15 +559,34 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            // طلب إذن الإشعارات عند التحديث على أندرويد 13+ ليظهر إشعار التحكم في الخلفية
+            LaunchedEffect(hasMediaPermission) {
+                if (hasMediaPermission &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                }
+            }
+
+            val leavePlayerToLibrary: () -> Unit = {
+                val player = PlayerHolder.getExistingPlayer()
+                if (settings.backgroundPlayOnHome && player != null && (player.isPlaying || player.playWhenReady)) {
+                    PlayerHolder.setBackgroundMode(true)
+                    startPlaybackService()
+                } else if (!backgroundMode) {
+                    player?.pause()
+                }
+                currentRoute = AppRoute.LIBRARY
+            }
+
             BackHandler {
                 when (currentRoute) {
                     AppRoute.SETTINGS -> currentRoute = previousRoute
-                    AppRoute.PLAYER -> {
-                        if (!backgroundMode) {
-                            PlayerHolder.getExistingPlayer()?.pause()
-                        }
-                        currentRoute = AppRoute.LIBRARY
-                    }
+                    AppRoute.PLAYER -> leavePlayerToLibrary()
                     AppRoute.LIBRARY -> {
                         if (!libraryViewModel.navigateUp()) {
                             finish()
@@ -575,9 +595,14 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            val nowPlayingTitle = if (backgroundMode) {
-                currentPlaylist.getOrNull(currentIdx)?.titleWithoutExt
+            val activeMediaItem = currentPlaylist.getOrNull(currentIdx)
+            val nowPlayingTitle = if (activeMediaItem != null && (backgroundMode || isNowPlaying)) {
+                activeMediaItem.titleWithoutExt.ifBlank { activeMediaItem.displayName }
             } else null
+            val nowPlayingHasNext = PlayerHolder.computeNextIndex(
+                repeatMode = settings.repeatMode,
+                shuffleEnabled = settings.shuffleEnabled
+            ) != null
 
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 AliSalahPlayerTheme(themeMode = settings.themeMode, amoledDark = settings.amoledDark) {
@@ -587,6 +612,8 @@ class MainActivity : FragmentActivity() {
                             settings = settings,
                             hasPermission = hasMediaPermission,
                             nowPlayingTitle = nowPlayingTitle,
+                            nowPlayingIsPlaying = isNowPlaying,
+                            nowPlayingHasNext = nowPlayingHasNext,
                             onRequestPermission = {
                                 permissionLauncher.launch(requiredPermissions())
                             },
@@ -641,6 +668,27 @@ class MainActivity : FragmentActivity() {
                             onResumeNowPlaying = {
                                 PlayerHolder.setBackgroundMode(false)
                                 currentRoute = AppRoute.PLAYER
+                            },
+                            onToggleNowPlaying = {
+                                val player = PlayerHolder.getExistingPlayer() ?: return@LibraryScreen
+                                if (player.isPlaying) {
+                                    player.pause()
+                                } else {
+                                    PlayerHolder.setBackgroundMode(true)
+                                    startPlaybackService()
+                                    player.play()
+                                }
+                            },
+                            onNextNowPlaying = {
+                                val nextIdx = PlayerHolder.computeNextIndex(
+                                    repeatMode = settings.repeatMode,
+                                    shuffleEnabled = settings.shuffleEnabled
+                                ) ?: return@LibraryScreen
+                                PlayerHolder.requestSkipTo(this@MainActivity, nextIdx)
+                            },
+                            onCloseNowPlaying = {
+                                PlayerHolder.stopPlaybackAndClear()
+                                stopService(Intent(this@MainActivity, PlaybackService::class.java))
                             }
                         )
 
@@ -663,12 +711,7 @@ class MainActivity : FragmentActivity() {
                                 previousRoute = AppRoute.PLAYER
                                 currentRoute = AppRoute.SETTINGS
                             },
-                            onBack = {
-                                if (!backgroundMode) {
-                                    PlayerHolder.getExistingPlayer()?.pause()
-                                }
-                                currentRoute = AppRoute.LIBRARY
-                            }
+                            onBack = leavePlayerToLibrary
                         )
 
                         AppRoute.SETTINGS -> SettingsScreen(
@@ -734,16 +777,17 @@ class MainActivity : FragmentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (currentRoute == AppRoute.PLAYER) {
-            val player = PlayerHolder.getExistingPlayer()
-            if (player?.isPlaying == true) {
-                if (app.settings.current.autoPipOnExit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    enterPipIfSupported()
-                } else if (app.settings.current.backgroundPlayOnHome) {
-                    PlayerHolder.setBackgroundMode(true)
-                    startPlaybackService()
-                }
-            }
+        val player = PlayerHolder.getExistingPlayer()
+        val active = player != null && (player.isPlaying || player.playWhenReady)
+        if (!active) return
+        if (app.settings.current.backgroundPlayOnHome) {
+            PlayerHolder.setBackgroundMode(true)
+            startPlaybackService()
+        } else if (currentRoute == AppRoute.PLAYER &&
+            app.settings.current.autoPipOnExit &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        ) {
+            enterPipIfSupported()
         }
     }
 
@@ -763,7 +807,10 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(pipActionReceiver) }
         super.onDestroy()
-        if (isFinishing && !PlayerHolder.isBackgroundMode.value) {
+        val player = PlayerHolder.getExistingPlayer()
+        val keepPlaying = PlayerHolder.isBackgroundMode.value ||
+            (app.settings.current.backgroundPlayOnHome && player != null && (player.isPlaying || player.playWhenReady))
+        if (isFinishing && !keepPlaying) {
             PlayerHolder.releaseAll()
             stopService(Intent(this, PlaybackService::class.java))
         }

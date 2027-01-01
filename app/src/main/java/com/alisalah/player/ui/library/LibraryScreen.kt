@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -112,6 +114,8 @@ fun LibraryScreen(
     settings: AppSettings,
     hasPermission: Boolean,
     nowPlayingTitle: String?,
+    nowPlayingIsPlaying: Boolean,
+    nowPlayingHasNext: Boolean,
     onRequestPermission: () -> Unit,
     onSelectTab: (LibraryTab) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -141,7 +145,10 @@ fun LibraryScreen(
     onUpdateSort: (SortField, Boolean) -> Unit,
     onOpenExternalFile: () -> Unit,
     onOpenSettings: () -> Unit,
-    onResumeNowPlaying: () -> Unit
+    onResumeNowPlaying: () -> Unit,
+    onToggleNowPlaying: () -> Unit,
+    onNextNowPlaying: () -> Unit,
+    onCloseNowPlaying: () -> Unit
 ) {
     var searchExpanded by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -275,7 +282,12 @@ fun LibraryScreen(
                     if (!nowPlayingTitle.isNullOrBlank()) {
                         NowPlayingBar(
                             title = nowPlayingTitle,
-                            onClick = onResumeNowPlaying
+                            isPlaying = nowPlayingIsPlaying,
+                            hasNext = nowPlayingHasNext,
+                            onClick = onResumeNowPlaying,
+                            onTogglePlay = onToggleNowPlaying,
+                            onNext = onNextNowPlaying,
+                            onClose = onCloseNowPlaying
                         )
                     }
                     if (!inDetail) {
@@ -1286,7 +1298,12 @@ private fun tabIcon(tab: LibraryTab): ImageVector {
 @Composable
 private fun NowPlayingBar(
     title: String,
-    onClick: () -> Unit
+    isPlaying: Boolean,
+    hasNext: Boolean,
+    onClick: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -1295,19 +1312,19 @@ private fun NowPlayingBar(
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         OneUiIconBadge(
-            icon = Icons.Default.PlayArrow,
+            icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
             size = 40.dp,
             iconSize = 20.dp,
             corner = 14.dp
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                "قيد التشغيل في الخلفية",
+                if (isPlaying) "قيد التشغيل في الخلفية" else "متوقف مؤقتاً",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
@@ -1320,18 +1337,28 @@ private fun NowPlayingBar(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(horizontal = 15.dp, vertical = 8.dp)
-        ) {
-            Text(
-                "فتح",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
+        IconButton(onClick = onTogglePlay, modifier = Modifier.size(38.dp)) {
+            Icon(
+                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = if (isPlaying) "إيقاف مؤقت" else "تشغيل",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        if (hasNext) {
+            IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.Default.SkipNext,
+                    contentDescription = "التالي",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "إغلاق التشغيل",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp)
             )
         }
     }

@@ -73,8 +73,8 @@ data class AppSettings(
     val seriesSkipIntroSeconds: Map<String, Int> = emptyMap(),
     val doubleTapSeekSeconds: Int = 10,
     val rememberSpeedPerFile: Boolean = false,
-    val autoPipOnExit: Boolean = true,
-    val backgroundPlayOnHome: Boolean = false,
+    val autoPipOnExit: Boolean = false,
+    val backgroundPlayOnHome: Boolean = true,
     val sleepFadeOutEnabled: Boolean = true,
     val repeatMode: PlayerRepeatMode = PlayerRepeatMode.OFF,
     val shuffleEnabled: Boolean = false,
@@ -133,7 +133,7 @@ data class AppSettings(
 
     fun toJsonObject(): JSONObject {
         val obj = JSONObject()
-        obj.put("version", 4)
+        obj.put("version", 5)
         obj.put("autoResume", autoResume)
         obj.put("defaultSpeed", defaultSpeed.toDouble())
         obj.put("longPressSpeed", longPressSpeed.toDouble())
@@ -198,6 +198,8 @@ data class AppSettings(
         fun fromJson(json: String): AppSettings = fromJsonObject(JSONObject(json))
 
         fun fromJsonObject(obj: JSONObject): AppSettings {
+            val version = obj.optInt("version", 1)
+            val isPreBackgroundDefault = version < 5
             val bandsArr = obj.optJSONArray("eqBandsMb")
             val bands = if (bandsArr != null && bandsArr.length() == 5) {
                 List(5) { idx -> bandsArr.optInt(idx, 0).coerceIn(-1500, 1500) }
@@ -228,8 +230,8 @@ data class AppSettings(
                 seriesSkipIntroSeconds = seriesSkip,
                 doubleTapSeekSeconds = obj.optInt("doubleTapSeekSeconds", 10).coerceIn(3, 60),
                 rememberSpeedPerFile = obj.optBoolean("rememberSpeedPerFile", false),
-                autoPipOnExit = obj.optBoolean("autoPipOnExit", true),
-                backgroundPlayOnHome = obj.optBoolean("backgroundPlayOnHome", false),
+                autoPipOnExit = if (isPreBackgroundDefault) false else obj.optBoolean("autoPipOnExit", false),
+                backgroundPlayOnHome = if (isPreBackgroundDefault) true else obj.optBoolean("backgroundPlayOnHome", true),
                 sleepFadeOutEnabled = obj.optBoolean("sleepFadeOutEnabled", true),
                 repeatMode = enumOrDefault(obj.optString("repeatMode"), PlayerRepeatMode.OFF),
                 shuffleEnabled = obj.optBoolean("shuffleEnabled", false),
