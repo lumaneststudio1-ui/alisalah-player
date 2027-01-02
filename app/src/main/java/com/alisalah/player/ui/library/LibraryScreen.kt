@@ -1184,10 +1184,10 @@ private fun SelectionActionBar(
                 .padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            SelectionActionItem(Icons.Default.ContentCopy, "نسخ", enabled, Modifier.weight(1f), onCopy)
-            SelectionActionItem(Icons.Default.ContentCut, "قص", enabled, Modifier.weight(1f), onCut)
-            SelectionActionItem(Icons.Default.CheckCircle, "مشاهَد", enabled, Modifier.weight(1f), onMarkWatched)
-            SelectionActionItem(Icons.Default.Share, "مشاركة", enabled, Modifier.weight(1f), onShare)
+            SelectionActionItem(Icons.Default.ContentCopy, "نسخ", enabled, Modifier.weight(1f), onClick = onCopy)
+            SelectionActionItem(Icons.Default.ContentCut, "قص", enabled, Modifier.weight(1f), onClick = onCut)
+            SelectionActionItem(Icons.Default.CheckCircle, "مشاهَد", enabled, Modifier.weight(1f), onClick = onMarkWatched)
+            SelectionActionItem(Icons.Default.Share, "مشاركة", enabled, Modifier.weight(1f), onClick = onShare)
             SelectionActionItem(
                 icon = Icons.Default.DeleteOutline,
                 label = "حذف",
