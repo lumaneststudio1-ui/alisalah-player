@@ -697,12 +697,20 @@ class MainActivity : FragmentActivity() {
                             onToggleWatched = libraryViewModel::toggleWatched,
                             onResetProgress = libraryViewModel::resetProgress,
                             onHideFolder = libraryViewModel::hideFolder,
+                            onHideFolders = { paths ->
+                                libraryViewModel.hideFolders(paths)
+                                Toast.makeText(this@MainActivity, "تم إخفاء ${paths.size} مجلد", Toast.LENGTH_SHORT).show()
+                            },
                             onOpenLockedFolder = { folder ->
                                 requestDeviceAuth { libraryViewModel.openUnlockedFolder(folder.folderPath) }
                             },
                             onLockFolder = { path ->
                                 libraryViewModel.lockFolder(path)
                                 Toast.makeText(this@MainActivity, "تم قفل المجلد", Toast.LENGTH_SHORT).show()
+                            },
+                            onLockFolders = { paths ->
+                                libraryViewModel.lockFolders(paths)
+                                Toast.makeText(this@MainActivity, "تم قفل ${paths.size} مجلد", Toast.LENGTH_SHORT).show()
                             },
                             onRequestRemoveFolderLock = { path ->
                                 requestDeviceAuth {
@@ -728,13 +736,21 @@ class MainActivity : FragmentActivity() {
                                     Toast.makeText(this@MainActivity, "تم القص — افتح المجلد الوجهة واضغط لصق", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            onCopyFolder = { folder ->
-                                fileClipboard = FileClipboard(TransferMode.COPY, folder = folder)
-                                Toast.makeText(this@MainActivity, "تم نسخ المجلد — اختر وجهة اللصق", Toast.LENGTH_SHORT).show()
+                            onCopyFolders = { folders ->
+                                if (folders.isNotEmpty()) {
+                                    fileClipboard = FileClipboard(TransferMode.COPY, folders = folders)
+                                    val msg = if (folders.size == 1) "تم نسخ المجلد — اختر وجهة اللصق"
+                                    else "تم نسخ ${folders.size} مجلدات — اختر وجهة اللصق"
+                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                                }
                             },
-                            onCutFolder = { folder ->
-                                fileClipboard = FileClipboard(TransferMode.CUT, folder = folder)
-                                Toast.makeText(this@MainActivity, "تم قص المجلد — اختر وجهة اللصق", Toast.LENGTH_SHORT).show()
+                            onCutFolders = { folders ->
+                                if (folders.isNotEmpty()) {
+                                    fileClipboard = FileClipboard(TransferMode.CUT, folders = folders)
+                                    val msg = if (folders.size == 1) "تم قص المجلد — اختر وجهة اللصق"
+                                    else "تم قص ${folders.size} مجلدات — اختر وجهة اللصق"
+                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                                }
                             },
                             onPasteTo = executePasteTo,
                             onClearClipboard = { fileClipboard = null },

@@ -1,6 +1,7 @@
 package com.alisalah.player.ui.library
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
@@ -136,8 +138,10 @@ fun LibraryScreen(
     onToggleWatched: (MediaItemModel) -> Unit,
     onResetProgress: (MediaItemModel) -> Unit,
     onHideFolder: (String) -> Unit,
+    onHideFolders: (List<String>) -> Unit,
     onOpenLockedFolder: (FolderGroup) -> Unit,
     onLockFolder: (String) -> Unit,
+    onLockFolders: (List<String>) -> Unit,
     onRequestRemoveFolderLock: (String) -> Unit,
     onShareItem: (MediaItemModel) -> Unit,
     onDeleteItem: (MediaItemModel) -> Unit,
@@ -147,8 +151,8 @@ fun LibraryScreen(
     onDeleteItems: (List<MediaItemModel>) -> Unit,
     onCopyItems: (List<MediaItemModel>) -> Unit,
     onCutItems: (List<MediaItemModel>) -> Unit,
-    onCopyFolder: (FolderGroup) -> Unit,
-    onCutFolder: (FolderGroup) -> Unit,
+    onCopyFolders: (List<FolderGroup>) -> Unit,
+    onCutFolders: (List<FolderGroup>) -> Unit,
     onPasteTo: (String) -> Unit,
     onClearClipboard: () -> Unit,
     onMarkItemsWatched: (List<MediaItemModel>, Boolean) -> Unit,
@@ -176,18 +180,35 @@ fun LibraryScreen(
     var showStreamDialog by remember { mutableStateOf(false) }
     var showPastePicker by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedFolderPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedSeriesKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectionMode by remember { mutableStateOf(false) }
     var bulkDeleteConfirm by remember { mutableStateOf(false) }
+
+    val inDetail = state.activeFolder != null || state.activeSeries != null
+    val isFolderSelectionView = !inDetail && state.selectedTab == LibraryTab.FOLDERS
+    val isSeriesSelectionView = !inDetail && state.selectedTab == LibraryTab.SERIES
+
+    fun clearSelection() {
+        selectionMode = false
+        selectedUris = emptySet()
+        selectedFolderPaths = emptySet()
+        selectedSeriesKeys = emptySet()
+    }
+
+    // زر الرجوع يلغي وضع التحديد أولاً قبل الخروج من المجلد أو التطبيق
+    BackHandler(enabled = selectionMode) {
+        clearSelection()
+    }
 
     // حفظ مواضع التمرير حتى لا ترجع القائمة للأعلى عند الخروج من مجلد/مسلسل
     val rootListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val detailListStates = remember { mutableMapOf<String, LazyListState>() }
     var lastRootTab by remember { mutableStateOf(state.selectedTab) }
-    LaunchedEffect(state.selectedTab) {
+    LaunchedEffect(state.selectedTab, state.activeFolder?.folderPath, state.activeSeries?.key) {
+        clearSelection()
         if (state.selectedTab != lastRootTab) {
             lastRootTab = state.selectedTab
-            selectionMode = false
-            selectedUris = emptySet()
             rootListState.scrollToItem(0)
         }
     }
@@ -200,16 +221,47 @@ fun LibraryScreen(
         else -> emptyList()
     }
     val selectedItems = currentVisibleItems.filter { it.uri in selectedUris }
-    fun clearSelection() {
-        selectionMode = false
-        selectedUris = emptySet()
+    val selectedFolders = if (isFolderSelectionView) {
+        state.folderGroups.filter { it.folderPath in selectedFolderPaths }
+    } else emptyList()
+    val unlockedSelectedFolders = selectedFolders.filter { it.folderPath !in state.lockedFolders }
+    val selectedSeriesList = if (isSeriesSelectionView) {
+        state.seriesGroups.filter { it.key in selectedSeriesKeys }
+    } else emptyList()
+    val selectedSeriesEpisodes = selectedSeriesList.flatMap { it.episodes }
+
+    val selectedCount = when {
+        isFolderSelectionView -> selectedFolders.size
+        isSeriesSelectionView -> selectedSeriesList.size
+        else -> selectedItems.size
     }
+    val totalSelectableCount = when {
+        isFolderSelectionView -> state.folderGroups.size
+        isSeriesSelectionView -> state.seriesGroups.size
+        else -> currentVisibleItems.size
+    }
+
     fun toggleSelection(item: MediaItemModel) {
         selectedUris = if (item.uri in selectedUris) selectedUris - item.uri else selectedUris + item.uri
         if (selectedUris.isEmpty()) selectionMode = false
     }
+    fun toggleFolderSelection(folder: FolderGroup) {
+        selectedFolderPaths = if (folder.folderPath in selectedFolderPaths) {
+            selectedFolderPaths - folder.folderPath
+        } else {
+            selectedFolderPaths + folder.folderPath
+        }
+        if (selectedFolderPaths.isEmpty()) selectionMode = false
+    }
+    fun toggleSeriesSelection(series: SeriesGroup) {
+        selectedSeriesKeys = if (series.key in selectedSeriesKeys) {
+            selectedSeriesKeys - series.key
+        } else {
+            selectedSeriesKeys + series.key
+        }
+        if (selectedSeriesKeys.isEmpty()) selectionMode = false
+    }
 
-    val inDetail = state.activeFolder != null || state.activeSeries != null
     val topTitle = when {
         state.activeSeries != null -> state.activeSeries.title
         state.activeFolder != null -> state.activeFolder.folderName
@@ -226,16 +278,33 @@ fun LibraryScreen(
         topBar = {
             if (selectionMode) {
                 SelectionTopBar(
-                    selectedCount = selectedItems.size,
-                    allSelected = currentVisibleItems.isNotEmpty() && selectedItems.size == currentVisibleItems.size,
+                    selectedCount = selectedCount,
+                    allSelected = totalSelectableCount > 0 && selectedCount == totalSelectableCount,
                     onClose = { clearSelection() },
                     onSelectAll = {
-                        selectedUris = if (selectedItems.size == currentVisibleItems.size) {
-                            emptySet()
-                        } else {
-                            currentVisibleItems.map { it.uri }.toSet()
+                        when {
+                            isFolderSelectionView -> {
+                                selectedFolderPaths = if (selectedFolders.size == state.folderGroups.size) {
+                                    emptySet()
+                                } else {
+                                    state.folderGroups.map { it.folderPath }.toSet()
+                                }
+                            }
+                            isSeriesSelectionView -> {
+                                selectedSeriesKeys = if (selectedSeriesList.size == state.seriesGroups.size) {
+                                    emptySet()
+                                } else {
+                                    state.seriesGroups.map { it.key }.toSet()
+                                }
+                            }
+                            else -> {
+                                selectedUris = if (selectedItems.size == currentVisibleItems.size) {
+                                    emptySet()
+                                } else {
+                                    currentVisibleItems.map { it.uri }.toSet()
+                                }
+                            }
                         }
-                        if (selectedUris.isEmpty()) selectionMode = false
                     }
                 )
             } else {
@@ -243,6 +312,7 @@ fun LibraryScreen(
                     title = topTitle,
                     subtitle = topSubtitle,
                     inDetail = inDetail,
+                    canSelect = totalSelectableCount > 0,
                     searchExpanded = searchExpanded,
                     searchQuery = state.searchQuery,
                     onSearchChange = onSearchChange,
@@ -250,6 +320,7 @@ fun LibraryScreen(
                         if (searchExpanded) onSearchChange("")
                         searchExpanded = !searchExpanded
                     },
+                    onStartSelection = { selectionMode = true },
                     onNavigateUp = onNavigateUp,
                     sortMenuExpanded = sortMenuExpanded,
                     onSortMenuChange = { sortMenuExpanded = it },
@@ -282,26 +353,69 @@ fun LibraryScreen(
                     .then(if (inDetail || selectionMode) Modifier.navigationBarsPadding() else Modifier)
             ) {
                 if (selectionMode) {
-                    SelectionActionBar(
-                        enabled = selectedItems.isNotEmpty(),
-                        onCopy = {
-                            onCopyItems(selectedItems)
-                            clearSelection()
-                        },
-                        onCut = {
-                            onCutItems(selectedItems)
-                            clearSelection()
-                        },
-                        onMarkWatched = {
-                            onMarkItemsWatched(selectedItems, true)
-                            clearSelection()
-                        },
-                        onShare = {
-                            onShareItems(selectedItems)
-                            clearSelection()
-                        },
-                        onDelete = { bulkDeleteConfirm = true }
-                    )
+                    when {
+                        isFolderSelectionView -> FolderSelectionActionBar(
+                            enabled = selectedFolders.isNotEmpty(),
+                            hasUnlocked = unlockedSelectedFolders.isNotEmpty(),
+                            onCopy = {
+                                onCopyFolders(unlockedSelectedFolders)
+                                clearSelection()
+                            },
+                            onCut = {
+                                onCutFolders(unlockedSelectedFolders)
+                                clearSelection()
+                            },
+                            onLock = {
+                                onLockFolders(selectedFolders.map { it.folderPath })
+                                clearSelection()
+                            },
+                            onHide = {
+                                onHideFolders(selectedFolders.map { it.folderPath })
+                                clearSelection()
+                            },
+                            onDelete = { bulkDeleteConfirm = true }
+                        )
+                        isSeriesSelectionView -> SelectionActionBar(
+                            enabled = selectedSeriesEpisodes.isNotEmpty(),
+                            onCopy = {
+                                onCopyItems(selectedSeriesEpisodes)
+                                clearSelection()
+                            },
+                            onCut = {
+                                onCutItems(selectedSeriesEpisodes)
+                                clearSelection()
+                            },
+                            onMarkWatched = {
+                                onMarkItemsWatched(selectedSeriesEpisodes, true)
+                                clearSelection()
+                            },
+                            onShare = {
+                                onShareItems(selectedSeriesEpisodes)
+                                clearSelection()
+                            },
+                            onDelete = { bulkDeleteConfirm = true }
+                        )
+                        else -> SelectionActionBar(
+                            enabled = selectedItems.isNotEmpty(),
+                            onCopy = {
+                                onCopyItems(selectedItems)
+                                clearSelection()
+                            },
+                            onCut = {
+                                onCutItems(selectedItems)
+                                clearSelection()
+                            },
+                            onMarkWatched = {
+                                onMarkItemsWatched(selectedItems, true)
+                                clearSelection()
+                            },
+                            onShare = {
+                                onShareItems(selectedItems)
+                                clearSelection()
+                            },
+                            onDelete = { bulkDeleteConfirm = true }
+                        )
+                    }
                 } else {
                     if (clipboard != null && !clipboard.isEmpty) {
                         val activeFolderPath = state.activeFolder?.folderPath
@@ -533,7 +647,16 @@ fun LibraryScreen(
                                                 series = series,
                                                 showThumbnail = settings.showThumbnails,
                                                 isFolderLocked = isFolderLocked,
-                                                onClick = { onOpenSeries(series) },
+                                                selectionMode = selectionMode,
+                                                isSelected = series.key in selectedSeriesKeys,
+                                                onClick = {
+                                                    if (selectionMode) toggleSeriesSelection(series)
+                                                    else onOpenSeries(series)
+                                                },
+                                                onStartMultiSelect = {
+                                                    selectionMode = true
+                                                    selectedSeriesKeys = selectedSeriesKeys + series.key
+                                                },
                                                 onPlayNext = {
                                                     val nextIdx = series.episodes.indexOfFirst { it.uri == series.nextEpisode.uri }.coerceAtLeast(0)
                                                     onPlayQueue(series.episodes, nextIdx)
@@ -565,14 +688,21 @@ fun LibraryScreen(
                                             FolderCard(
                                                 folder = folder,
                                                 isLocked = locked,
+                                                selectionMode = selectionMode,
+                                                isSelected = folder.folderPath in selectedFolderPaths,
                                                 onClick = {
-                                                    if (locked) onOpenLockedFolder(folder) else onOpenFolder(folder)
+                                                    if (selectionMode) toggleFolderSelection(folder)
+                                                    else if (locked) onOpenLockedFolder(folder) else onOpenFolder(folder)
+                                                },
+                                                onStartMultiSelect = {
+                                                    selectionMode = true
+                                                    selectedFolderPaths = selectedFolderPaths + folder.folderPath
                                                 },
                                                 onLock = { onLockFolder(folder.folderPath) },
                                                 onRemoveLock = { onRequestRemoveFolderLock(folder.folderPath) },
                                                 onHide = { onHideFolder(folder.folderPath) },
-                                                onCopy = { onCopyFolder(folder) },
-                                                onCut = { onCutFolder(folder) },
+                                                onCopy = { onCopyFolders(listOf(folder)) },
+                                                onCut = { onCutFolders(listOf(folder)) },
                                                 onRename = { renameFolderTarget = folder },
                                                 onShare = { onShareFolder(folder) },
                                                 onDetails = { detailsFolder = folder },
@@ -751,16 +881,26 @@ fun LibraryScreen(
         )
     }
 
-    if (bulkDeleteConfirm && selectedItems.isNotEmpty()) {
+    val bulkDeleteItems: List<MediaItemModel> = when {
+        isFolderSelectionView -> unlockedSelectedFolders.flatMap { it.items }
+        isSeriesSelectionView -> selectedSeriesEpisodes
+        else -> selectedItems
+    }
+    if (bulkDeleteConfirm && bulkDeleteItems.isNotEmpty()) {
+        val confirmTitle = when {
+            isFolderSelectionView -> "حذف ${unlockedSelectedFolders.size} مجلد؟"
+            isSeriesSelectionView -> "حذف حلقات ${selectedSeriesList.size} مسلسل؟"
+            else -> "حذف ${selectedItems.size} ملف؟"
+        }
         AlertDialog(
             onDismissRequest = { bulkDeleteConfirm = false },
             shape = RoundedCornerShape(28.dp),
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("حذف ${selectedItems.size} ملف؟", fontWeight = FontWeight.Bold) },
-            text = { Text("سيتم حذف جميع الملفات المحددة من الجهاز نهائياً.") },
+            title = { Text(confirmTitle, fontWeight = FontWeight.Bold) },
+            text = { Text("سيتم حذف جميع الملفات المحددة (${bulkDeleteItems.size} ملف) من الجهاز نهائياً.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val itemsToDelete = selectedItems.toList()
+                    val itemsToDelete = bulkDeleteItems.toList()
                     bulkDeleteConfirm = false
                     clearSelection()
                     onDeleteItems(itemsToDelete)
@@ -1201,6 +1341,39 @@ private fun SelectionActionBar(
 }
 
 @Composable
+private fun FolderSelectionActionBar(
+    enabled: Boolean,
+    hasUnlocked: Boolean,
+    onCopy: () -> Unit,
+    onCut: () -> Unit,
+    onLock: () -> Unit,
+    onHide: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            SelectionActionItem(Icons.Default.ContentCopy, "نسخ", hasUnlocked, Modifier.weight(1f), onClick = onCopy)
+            SelectionActionItem(Icons.Default.ContentCut, "قص", hasUnlocked, Modifier.weight(1f), onClick = onCut)
+            SelectionActionItem(Icons.Default.Lock, "قفل", enabled, Modifier.weight(1f), onClick = onLock)
+            SelectionActionItem(Icons.Default.VisibilityOff, "إخفاء", enabled, Modifier.weight(1f), onClick = onHide)
+            SelectionActionItem(
+                icon = Icons.Default.DeleteOutline,
+                label = "حذف",
+                enabled = hasUnlocked,
+                modifier = Modifier.weight(1f),
+                tint = MaterialTheme.colorScheme.error,
+                onClick = onDelete
+            )
+        }
+    }
+}
+
+@Composable
 private fun SelectionActionItem(
     icon: ImageVector,
     label: String,
@@ -1250,10 +1423,12 @@ private fun LibraryTopBar(
     title: String,
     subtitle: String?,
     inDetail: Boolean,
+    canSelect: Boolean,
     searchExpanded: Boolean,
     searchQuery: String,
     onSearchChange: (String) -> Unit,
     onToggleSearch: () -> Unit,
+    onStartSelection: () -> Unit,
     onNavigateUp: () -> Unit,
     sortMenuExpanded: Boolean,
     onSortMenuChange: (Boolean) -> Unit,
@@ -1314,15 +1489,30 @@ private fun LibraryTopBar(
                 OneUiCircularIconButton(
                     icon = if (searchExpanded) Icons.Default.Close else Icons.Default.Search,
                     contentDescription = "بحث",
+                    size = 36.dp,
+                    iconSize = 18.dp,
                     onClick = onToggleSearch
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(5.dp))
+            }
+
+            if (canSelect) {
+                OneUiCircularIconButton(
+                    icon = Icons.Default.Checklist,
+                    contentDescription = "تحديد متعدد",
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    onClick = onStartSelection
+                )
+                Spacer(Modifier.width(5.dp))
             }
 
             Box {
                 OneUiCircularIconButton(
                     icon = Icons.AutoMirrored.Filled.Sort,
                     contentDescription = "فرز",
+                    size = 36.dp,
+                    iconSize = 18.dp,
                     onClick = { onSortMenuChange(true) }
                 )
                 DropdownMenu(
@@ -1365,28 +1555,28 @@ private fun LibraryTopBar(
             }
 
             if (!inDetail) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 OneUiCircularIconButton(
                     icon = Icons.Default.Link,
                     contentDescription = "رابط بث مباشر",
-                    size = 38.dp,
-                    iconSize = 19.dp,
+                    size = 36.dp,
+                    iconSize = 18.dp,
                     onClick = onOpenStreamUrl
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 OneUiCircularIconButton(
                     icon = Icons.Default.Refresh,
                     contentDescription = "تحديث",
-                    size = 38.dp,
-                    iconSize = 19.dp,
+                    size = 36.dp,
+                    iconSize = 18.dp,
                     onClick = onRefresh
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 OneUiCircularIconButton(
                     icon = Icons.Default.Settings,
                     contentDescription = "الإعدادات",
-                    size = 38.dp,
-                    iconSize = 19.dp,
+                    size = 36.dp,
+                    iconSize = 18.dp,
                     onClick = onOpenSettings
                 )
             }
@@ -1711,7 +1901,10 @@ private fun SeriesCard(
     series: SeriesGroup,
     showThumbnail: Boolean,
     isFolderLocked: Boolean,
+    selectionMode: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
+    onStartMultiSelect: () -> Unit,
     onPlayNext: () -> Unit,
     onMarkAllWatched: () -> Unit,
     onResetSeries: () -> Unit,
@@ -1726,8 +1919,9 @@ private fun SeriesCard(
     val allWatched = series.episodes.isNotEmpty() && series.watchedCount == series.episodes.size
     OneUiCard(
         modifier = Modifier.fillMaxWidth(),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         onClick = onClick,
-        onLongClick = { menuOpen = true }
+        onLongClick = { if (selectionMode) onClick() else menuOpen = true }
     ) {
         Row(
             modifier = Modifier
@@ -1735,6 +1929,9 @@ private fun SeriesCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                SelectionCheckbox(isSelected = isSelected)
+            }
             Box(
                 modifier = Modifier
                     .width(124.dp)
@@ -1798,36 +1995,45 @@ private fun SeriesCard(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(onClick = onPlayNext),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.PlayArrow,
-                    contentDescription = "تشغيل الحلقة التالية",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-            Box {
-                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
+            if (!selectionMode) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable(onClick = onPlayNext),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = "خيارات المسلسل",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Icons.Default.PlayArrow,
+                        contentDescription = "تشغيل الحلقة التالية",
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (allWatched) "تحديد الكل كغير مشاهَد" else "تحديد الكل كمشاهَد") },
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "خيارات المسلسل",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        shape = RoundedCornerShape(22.dp),
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("تحديد متعدد") },
+                            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onStartMultiSelect()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (allWatched) "تحديد الكل كغير مشاهَد" else "تحديد الكل كمشاهَد") },
                         leadingIcon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
                         onClick = {
                             menuOpen = false
@@ -1893,6 +2099,7 @@ private fun SeriesCard(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -1911,10 +2118,37 @@ private fun folderBadgeColors(folderPath: String, isLocked: Boolean): Pair<Color
 }
 
 @Composable
+private fun SelectionCheckbox(isSelected: Boolean) {
+    Box(
+        modifier = Modifier
+            .padding(end = 8.dp)
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isSelected) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun FolderCard(
     folder: FolderGroup,
     isLocked: Boolean,
+    selectionMode: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
+    onStartMultiSelect: () -> Unit,
     onLock: () -> Unit,
     onRemoveLock: () -> Unit,
     onHide: () -> Unit,
@@ -1929,8 +2163,9 @@ private fun FolderCard(
     val (badgeBg, badgeTint) = folderBadgeColors(folder.folderPath, isLocked)
     OneUiCard(
         modifier = Modifier.fillMaxWidth(),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         onClick = onClick,
-        onLongClick = { menuOpen = true }
+        onLongClick = { if (selectionMode) onClick() else menuOpen = true }
     ) {
         Row(
             modifier = Modifier
@@ -1938,6 +2173,9 @@ private fun FolderCard(
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                SelectionCheckbox(isSelected = isSelected)
+            }
             OneUiIconBadge(
                 icon = if (isLocked) Icons.Default.Lock else Icons.Default.Folder,
                 tint = badgeTint,
@@ -1965,21 +2203,30 @@ private fun FolderCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = "خيارات",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    shape = RoundedCornerShape(22.dp),
-                    containerColor = MaterialTheme.colorScheme.surface
-                ) {
-                    if (!isLocked) {
+            if (!selectionMode) {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "خيارات",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        shape = RoundedCornerShape(22.dp),
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("تحديد متعدد") },
+                            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onStartMultiSelect()
+                            }
+                        )
+                        if (!isLocked) {
                         DropdownMenuItem(
                             text = { Text("نسخ المجلد") },
                             leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
@@ -2067,6 +2314,7 @@ private fun FolderCard(
                             }
                         )
                     }
+                }
                 }
             }
         }

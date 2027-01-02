@@ -19,18 +19,17 @@ enum class TransferMode(val labelAr: String, val verbProgressAr: String) {
 data class FileClipboard(
     val mode: TransferMode,
     val items: List<MediaItemModel> = emptyList(),
-    val folder: FolderGroup? = null
+    val folders: List<FolderGroup> = emptyList()
 ) {
     val summaryAr: String
-        get() = if (folder != null) {
-            "${mode.labelAr} مجلد: ${folder.folderName}"
-        } else if (items.size == 1) {
-            "${mode.labelAr}: ${items.first().titleWithoutExt.ifBlank { items.first().displayName }}"
-        } else {
-            "${mode.labelAr} ${items.size} ملفات"
+        get() = when {
+            folders.size == 1 -> "${mode.labelAr} مجلد: ${folders.first().folderName}"
+            folders.size > 1 -> "${mode.labelAr} ${folders.size} مجلدات"
+            items.size == 1 -> "${mode.labelAr}: ${items.first().titleWithoutExt.ifBlank { items.first().displayName }}"
+            else -> "${mode.labelAr} ${items.size} ملفات"
         }
 
-    val isEmpty: Boolean get() = folder == null && items.isEmpty()
+    val isEmpty: Boolean get() = folders.isEmpty() && items.isEmpty()
 }
 
 data class TransferProgress(
@@ -61,9 +60,24 @@ object FileOperations {
             return@withContext TransferResult(0, 0, 1, errorMessage = "مسار المجلد الوجهة غير صالح")
         }
 
-        val folder = clipboard.folder
-        if (folder != null) {
-            return@withContext transferFolder(context, folder, destDir, clipboard.mode, rootEnabled, onProgress)
+        if (clipboard.folders.isNotEmpty()) {
+            var ok = 0
+            var skipped = 0
+            var failed = 0
+            val movedPairs = mutableListOf<Pair<String, String>>()
+            var lastErr: String? = null
+            val total = clipboard.folders.size
+            clipboard.folders.forEachIndexed { idx, folder ->
+                onProgress(TransferProgress(clipboard.mode, folder.folderName, idx, total))
+                val res = transferFolder(context, folder, destDir, clipboard.mode, rootEnabled) { }
+                ok += res.succeeded
+                skipped += res.skipped
+                failed += res.failed
+                movedPairs.addAll(res.movedRootPairs)
+                if (res.errorMessage != null) lastErr = res.errorMessage
+            }
+            onProgress(TransferProgress(clipboard.mode, "", total, total))
+            return@withContext TransferResult(ok, skipped, failed, movedPairs, lastErr)
         }
 
         val items = clipboard.items

@@ -298,6 +298,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         if (key != null && key.startsWith("$path|")) activeSeriesKey.value = null
     }
 
+    fun lockFolders(paths: Collection<String>) {
+        if (paths.isEmpty()) return
+        val pathSet = paths.toSet()
+        app.settings.update { it.copy(lockedFolders = it.lockedFolders + pathSet) }
+        unlockedFolders.value = unlockedFolders.value - pathSet
+        if (activeFolderPath.value in pathSet) activeFolderPath.value = null
+        val key = activeSeriesKey.value
+        if (key != null && pathSet.any { key.startsWith("$it|") }) activeSeriesKey.value = null
+    }
+
     /** إزالة الحماية نهائياً (يُستدعى بعد التحقق من الهوية). */
     fun removeFolderLock(path: String) {
         app.settings.update { it.copy(lockedFolders = it.lockedFolders - path) }
@@ -378,6 +388,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun hideFolder(folderPath: String) {
         app.settings.update { it.copy(hiddenFolders = it.hiddenFolders + folderPath) }
         if (activeFolderPath.value == folderPath) {
+            activeFolderPath.value = null
+        }
+    }
+
+    fun hideFolders(folderPaths: Collection<String>) {
+        if (folderPaths.isEmpty()) return
+        val pathSet = folderPaths.toSet()
+        app.settings.update { it.copy(hiddenFolders = it.hiddenFolders + pathSet) }
+        if (activeFolderPath.value in pathSet) {
             activeFolderPath.value = null
         }
     }
