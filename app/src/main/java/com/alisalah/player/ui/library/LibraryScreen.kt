@@ -34,6 +34,10 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FastForward
@@ -96,10 +100,13 @@ import androidx.compose.ui.unit.sp
 import com.alisalah.player.data.settings.AppSettings
 import com.alisalah.player.data.settings.LibraryTab
 import com.alisalah.player.data.settings.SortField
+import com.alisalah.player.media.FileClipboard
 import com.alisalah.player.media.FolderGroup
 import com.alisalah.player.media.MediaItemModel
 import com.alisalah.player.media.SeriesGroup
 import com.alisalah.player.media.ThumbnailCache
+import com.alisalah.player.media.TransferMode
+import com.alisalah.player.media.TransferProgress
 import com.alisalah.player.ui.theme.BrandWhite
 import com.alisalah.player.ui.theme.OneUiBlueDark
 import com.alisalah.player.ui.theme.OneUiCard
@@ -116,6 +123,8 @@ fun LibraryScreen(
     nowPlayingTitle: String?,
     nowPlayingIsPlaying: Boolean,
     nowPlayingHasNext: Boolean,
+    clipboard: FileClipboard?,
+    transferProgress: TransferProgress?,
     onRequestPermission: () -> Unit,
     onSelectTab: (LibraryTab) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -136,6 +145,12 @@ fun LibraryScreen(
     onDeleteFolder: (FolderGroup) -> Unit,
     onShareItems: (List<MediaItemModel>) -> Unit,
     onDeleteItems: (List<MediaItemModel>) -> Unit,
+    onCopyItems: (List<MediaItemModel>) -> Unit,
+    onCutItems: (List<MediaItemModel>) -> Unit,
+    onCopyFolder: (FolderGroup) -> Unit,
+    onCutFolder: (FolderGroup) -> Unit,
+    onPasteTo: (String) -> Unit,
+    onClearClipboard: () -> Unit,
     onMarkItemsWatched: (List<MediaItemModel>, Boolean) -> Unit,
     onResetItemsProgress: (List<MediaItemModel>) -> Unit,
     onSetSeriesSkipIntro: (String, Int) -> Unit,
@@ -159,6 +174,7 @@ fun LibraryScreen(
     var renameFolderTarget by remember { mutableStateOf<FolderGroup?>(null) }
     var skipIntroSeriesTarget by remember { mutableStateOf<SeriesGroup?>(null) }
     var showStreamDialog by remember { mutableStateOf(false) }
+    var showPastePicker by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectionMode by remember { mutableStateOf(false) }
     var bulkDeleteConfirm by remember { mutableStateOf(false) }
@@ -268,6 +284,14 @@ fun LibraryScreen(
                 if (selectionMode) {
                     SelectionActionBar(
                         enabled = selectedItems.isNotEmpty(),
+                        onCopy = {
+                            onCopyItems(selectedItems)
+                            clearSelection()
+                        },
+                        onCut = {
+                            onCutItems(selectedItems)
+                            clearSelection()
+                        },
                         onMarkWatched = {
                             onMarkItemsWatched(selectedItems, true)
                             clearSelection()
@@ -279,6 +303,18 @@ fun LibraryScreen(
                         onDelete = { bulkDeleteConfirm = true }
                     )
                 } else {
+                    if (clipboard != null && !clipboard.isEmpty) {
+                        val activeFolderPath = state.activeFolder?.folderPath
+                        val canPasteHere = !activeFolderPath.isNullOrBlank() &&
+                            activeFolderPath !in state.lockedFolders
+                        PasteClipboardBar(
+                            clipboard = clipboard,
+                            canPasteHere = canPasteHere,
+                            onPasteHere = { activeFolderPath?.let(onPasteTo) },
+                            onChooseFolder = { showPastePicker = true },
+                            onClear = onClearClipboard
+                        )
+                    }
                     if (!nowPlayingTitle.isNullOrBlank()) {
                         NowPlayingBar(
                             title = nowPlayingTitle,
@@ -397,6 +433,8 @@ fun LibraryScreen(
                                 },
                                 onToggleWatched = { onToggleWatched(item) },
                                 onResetProgress = { onResetProgress(item) },
+                                onCopy = { onCopyItems(listOf(item)) },
+                                onCut = { onCutItems(listOf(item)) },
                                 onRename = { renameItemTarget = item },
                                 onShare = { onShareItem(item) },
                                 onDelete = { deleteTarget = item }
@@ -429,6 +467,8 @@ fun LibraryScreen(
                                 },
                                 onToggleWatched = { onToggleWatched(item) },
                                 onResetProgress = { onResetProgress(item) },
+                                onCopy = { onCopyItems(listOf(item)) },
+                                onCut = { onCutItems(listOf(item)) },
                                 onRename = { renameItemTarget = item },
                                 onShare = { onShareItem(item) },
                                 onDelete = { deleteTarget = item }
@@ -504,6 +544,8 @@ fun LibraryScreen(
                                                 },
                                                 onResetSeries = { onResetItemsProgress(series.episodes) },
                                                 onEditSkipIntro = { skipIntroSeriesTarget = series },
+                                                onCopySeries = { onCopyItems(series.episodes) },
+                                                onCutSeries = { onCutItems(series.episodes) },
                                                 onShareSeries = { onShareItems(series.episodes) },
                                                 onLockFolder = { onLockFolder(series.folderPath) },
                                                 onUnlockFolder = { onRequestRemoveFolderLock(series.folderPath) }
@@ -529,6 +571,8 @@ fun LibraryScreen(
                                                 onLock = { onLockFolder(folder.folderPath) },
                                                 onRemoveLock = { onRequestRemoveFolderLock(folder.folderPath) },
                                                 onHide = { onHideFolder(folder.folderPath) },
+                                                onCopy = { onCopyFolder(folder) },
+                                                onCut = { onCutFolder(folder) },
                                                 onRename = { renameFolderTarget = folder },
                                                 onShare = { onShareFolder(folder) },
                                                 onDetails = { detailsFolder = folder },
@@ -560,6 +604,8 @@ fun LibraryScreen(
                                                 },
                                                 onToggleWatched = { onToggleWatched(item) },
                                                 onResetProgress = { onResetProgress(item) },
+                                                onCopy = { onCopyItems(listOf(item)) },
+                                                onCut = { onCutItems(listOf(item)) },
                                                 onRename = { renameItemTarget = item },
                                                 onShare = { onShareItem(item) },
                                                 onDelete = { deleteTarget = item }
@@ -590,6 +636,8 @@ fun LibraryScreen(
                                                 },
                                                 onToggleWatched = { onToggleWatched(item) },
                                                 onResetProgress = { onResetProgress(item) },
+                                                onCopy = { onCopyItems(listOf(item)) },
+                                                onCut = { onCutItems(listOf(item)) },
                                                 onRename = { renameItemTarget = item },
                                                 onShare = { onShareItem(item) },
                                                 onDelete = { deleteTarget = item }
@@ -878,6 +926,210 @@ fun LibraryScreen(
             }
         )
     }
+    if (showPastePicker && clipboard != null && !clipboard.isEmpty) {
+        val availableFolders = state.folderGroups.filter { it.folderPath !in state.lockedFolders }
+        PasteDestinationDialog(
+            clipboard = clipboard,
+            folders = availableFolders,
+            onSelectPath = { path ->
+                showPastePicker = false
+                onPasteTo(path)
+            },
+            onDismiss = { showPastePicker = false }
+        )
+    }
+
+    transferProgress?.let { prog ->
+        AlertDialog(
+            onDismissRequest = {},
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(prog.mode.verbProgressAr, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (prog.currentName.isNotBlank()) {
+                        Text(
+                            prog.currentName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    val fraction = if (prog.totalCount > 0) {
+                        (prog.doneCount.toFloat() / prog.totalCount.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    Text(
+                        "${prog.doneCount} من ${prog.totalCount}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {}
+        )
+    }
+}
+
+@Composable
+private fun PasteClipboardBar(
+    clipboard: FileClipboard,
+    canPasteHere: Boolean,
+    onPasteHere: () -> Unit,
+    onChooseFolder: () -> Unit,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (clipboard.mode == TransferMode.COPY) {
+                Icons.Default.ContentCopy
+            } else {
+                Icons.Default.ContentCut
+            },
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(19.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            clipboard.summaryAr,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (canPasteHere) {
+            TextButton(onClick = onPasteHere) {
+                Text("لصق هنا", fontWeight = FontWeight.Bold)
+            }
+        }
+        TextButton(onClick = onChooseFolder) {
+            Text(if (canPasteHere) "مجلد..." else "لصق في...", fontWeight = FontWeight.Bold)
+        }
+        IconButton(onClick = onClear, modifier = Modifier.size(34.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "إلغاء",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PasteDestinationDialog(
+    clipboard: FileClipboard,
+    folders: List<FolderGroup>,
+    onSelectPath: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var customPath by remember { mutableStateOf("/storage/emulated/0/Movies/") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("اختر مجلد اللصق (${clipboard.mode.labelAr})", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customPath,
+                        onValueChange = { customPath = it },
+                        label = { Text("مسار مجلد جديد أو مخصص") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = {
+                        val clean = customPath.trim().trimEnd('/')
+                        if (clean.startsWith("/")) onSelectPath(clean)
+                    }) {
+                        Icon(
+                            Icons.Default.CreateNewFolder,
+                            contentDescription = "لصق هنا",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (folders.isEmpty()) {
+                    Text(
+                        "اكتب مسار المجلد بالأعلى واضغط الأيقونة للصق فيه.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(folders, key = { it.folderPath }) { folder ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                    .clickable { onSelectPath(folder.folderPath) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.ContentPaste,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        folder.folderName,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${folder.items.size} ملف • ${folder.folderPath}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إلغاء", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -919,6 +1171,8 @@ private fun SelectionTopBar(
 @Composable
 private fun SelectionActionBar(
     enabled: Boolean,
+    onCopy: () -> Unit,
+    onCut: () -> Unit,
     onMarkWatched: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
@@ -927,31 +1181,51 @@ private fun SelectionActionBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            OneUiPillButton(
-                text = "مشاهَد",
-                onClick = onMarkWatched,
+            SelectionActionItem(Icons.Default.ContentCopy, "نسخ", enabled, Modifier.weight(1f), onCopy)
+            SelectionActionItem(Icons.Default.ContentCut, "قص", enabled, Modifier.weight(1f), onCut)
+            SelectionActionItem(Icons.Default.CheckCircle, "مشاهَد", enabled, Modifier.weight(1f), onMarkWatched)
+            SelectionActionItem(Icons.Default.Share, "مشاركة", enabled, Modifier.weight(1f), onShare)
+            SelectionActionItem(
+                icon = Icons.Default.DeleteOutline,
+                label = "حذف",
                 enabled = enabled,
-                leadingIcon = Icons.Default.CheckCircle,
-                filled = false
-            )
-            OneUiPillButton(
-                text = "مشاركة",
-                onClick = onShare,
-                enabled = enabled,
-                leadingIcon = Icons.Default.Share,
-                filled = false
-            )
-            OneUiPillButton(
-                text = "حذف",
-                onClick = onDelete,
-                enabled = enabled,
-                leadingIcon = Icons.Default.DeleteOutline,
-                filled = true
+                modifier = Modifier.weight(1f),
+                tint = MaterialTheme.colorScheme.error,
+                onClick = onDelete
             )
         }
+    }
+}
+
+@Composable
+private fun SelectionActionItem(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    val effectiveTint = if (enabled) tint else tint.copy(alpha = 0.38f)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = label, tint = effectiveTint, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = effectiveTint,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 
@@ -1442,6 +1716,8 @@ private fun SeriesCard(
     onMarkAllWatched: () -> Unit,
     onResetSeries: () -> Unit,
     onEditSkipIntro: () -> Unit,
+    onCopySeries: () -> Unit,
+    onCutSeries: () -> Unit,
     onShareSeries: () -> Unit,
     onLockFolder: () -> Unit,
     onUnlockFolder: () -> Unit
@@ -1574,6 +1850,22 @@ private fun SeriesCard(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("نسخ الحلقات") },
+                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onCopySeries()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("قص الحلقات") },
+                        leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onCutSeries()
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("مشاركة الحلقات") },
                         leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
                         onClick = {
@@ -1626,6 +1918,8 @@ private fun FolderCard(
     onLock: () -> Unit,
     onRemoveLock: () -> Unit,
     onHide: () -> Unit,
+    onCopy: () -> Unit,
+    onCut: () -> Unit,
     onRename: () -> Unit,
     onShare: () -> Unit,
     onDetails: () -> Unit,
@@ -1686,6 +1980,22 @@ private fun FolderCard(
                     containerColor = MaterialTheme.colorScheme.surface
                 ) {
                     if (!isLocked) {
+                        DropdownMenuItem(
+                            text = { Text("نسخ المجلد") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onCopy()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("قص المجلد") },
+                            leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onCut()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("مشاركة الملفات") },
                             leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
@@ -1773,6 +2083,8 @@ private fun MediaRowCard(
     onStartMultiSelect: () -> Unit,
     onToggleWatched: () -> Unit,
     onResetProgress: () -> Unit,
+    onCopy: () -> Unit,
+    onCut: () -> Unit,
     onRename: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit
@@ -1973,6 +2285,22 @@ private fun MediaRowCard(
                                 }
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text("نسخ") },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onCopy()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("قص") },
+                            leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onCut()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("إعادة تسمية") },
                             leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },

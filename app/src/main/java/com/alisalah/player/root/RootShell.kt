@@ -72,6 +72,35 @@ object RootShell {
         run("mv -n -- $qOld $qNew && [ -e $qNew ] && [ ! -e $qOld ]", 15_000L).exitCode == 0
     }
 
+    /** التحقق من وجود ملف أو مجلد عبر الروت. */
+    suspend fun exists(path: String): Boolean = withContext(Dispatchers.IO) {
+        if (path.isBlank()) return@withContext false
+        run("[ -e ${shellQuote(path)} ]", 8_000L).exitCode == 0
+    }
+
+    /** إنشاء مجلد (مع المجلدات الأب) عبر الروت. */
+    suspend fun mkdirs(path: String): Boolean = withContext(Dispatchers.IO) {
+        if (path.isBlank()) return@withContext false
+        val q = shellQuote(path)
+        run("mkdir -p -- $q && [ -d $q ]", 10_000L).exitCode == 0
+    }
+
+    /** نسخ ملف أو مجلد عبر الروت بدون استبدال الهدف. */
+    suspend fun copyPath(sourcePath: String, destPath: String): Boolean = withContext(Dispatchers.IO) {
+        if (sourcePath.isBlank() || destPath.isBlank() || sourcePath == destPath) return@withContext false
+        val qSrc = shellQuote(sourcePath)
+        val qDst = shellQuote(destPath)
+        run("cp -r -p -- $qSrc $qDst && [ -e $qDst ]", 15 * 60_000L).exitCode == 0
+    }
+
+    /** نقل (قص) ملف أو مجلد عبر الروت بدون استبدال الهدف. */
+    suspend fun movePath(sourcePath: String, destPath: String): Boolean = withContext(Dispatchers.IO) {
+        if (sourcePath.isBlank() || destPath.isBlank() || sourcePath == destPath) return@withContext false
+        val qSrc = shellQuote(sourcePath)
+        val qDst = shellQuote(destPath)
+        run("mv -n -- $qSrc $qDst && [ -e $qDst ] && [ ! -e $qSrc ]", 15 * 60_000L).exitCode == 0
+    }
+
     /** نسخ ملف لا يستطيع التطبيق قراءته إلى ملف محلي (كاش) عبر الروت مع إبلاغ التقدّم. */
     suspend fun copyFileTo(
         sourcePath: String,

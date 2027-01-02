@@ -50,8 +50,12 @@ import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.alisalah.player.data.settings.BackupPayload
+import com.alisalah.player.media.FileClipboard
+import com.alisalah.player.media.FileOperations
 import com.alisalah.player.media.FolderGroup
 import com.alisalah.player.media.MediaItemModel
+import com.alisalah.player.media.TransferMode
+import com.alisalah.player.media.TransferProgress
 import com.alisalah.player.player.PipMath
 import com.alisalah.player.player.PlaybackService
 import com.alisalah.player.player.PlayerHolder
@@ -148,6 +152,8 @@ class MainActivity : FragmentActivity() {
             var pendingAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
             var pendingDelete by remember { mutableStateOf(false) }
             var pendingBulkDelete by remember { mutableStateOf(false) }
+            var fileClipboard by remember { mutableStateOf<FileClipboard?>(null) }
+            var transferProgress by remember { mutableStateOf<TransferProgress?>(null) }
 
             val deviceAuthLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
@@ -553,6 +559,59 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            val executePasteTo: (String) -> Unit = { destDir ->
+                val clip = fileClipboard
+                if (clip != null && !clip.isEmpty && transferProgress == null) {
+                    lifecycleScope.launch {
+                        val result = FileOperations.executeTransfer(
+                            context = this@MainActivity,
+                            clipboard = clip,
+                            destDirRaw = destDir,
+                            rootEnabled = settings.rootEnabled,
+                            onProgress = { prog -> transferProgress = prog }
+                        )
+                        transferProgress = null
+
+                        // نقل سجل المشاهدة لملفات الروت عند القص
+                        if (result.movedRootPairs.isNotEmpty()) {
+                            val dao = app.database.historyDao()
+                            for ((oldUri, newUri) in result.movedRootPairs) {
+                                val old = dao.getByUri(oldUri) ?: continue
+                                dao.upsert(
+                                    old.copy(
+                                        uri = newUri,
+                                        folderPath = newUri.removePrefix(MediaItemModel.ROOT_URI_PREFIX)
+                                            .substringBeforeLast('/', old.folderPath)
+                                    )
+                                )
+                                dao.deleteByUri(oldUri)
+                            }
+                        }
+
+                        val summary = when {
+                            result.errorMessage != null && result.succeeded == 0 -> result.errorMessage
+                            result.succeeded > 0 && result.failed == 0 && result.skipped == 0 ->
+                                if (clip.mode == TransferMode.COPY) "تم النسخ بنجاح (${result.succeeded})"
+                                else "تم النقل بنجاح (${result.succeeded})"
+                            result.succeeded > 0 || result.skipped > 0 || result.failed > 0 ->
+                                buildString {
+                                    append(if (clip.mode == TransferMode.COPY) "نُسخ ${result.succeeded}" else "نُقل ${result.succeeded}")
+                                    if (result.skipped > 0) append(" • تخطّي ${result.skipped}")
+                                    if (result.failed > 0) append(" • فشل ${result.failed}")
+                                    result.errorMessage?.let { append(" ($it)") }
+                                }
+                            else -> "لم يتم تنفيذ أي عملية"
+                        }
+                        Toast.makeText(this@MainActivity, summary, Toast.LENGTH_LONG).show()
+                        if (result.succeeded > 0 || (result.failed == 0 && result.skipped > 0)) {
+                            fileClipboard = null
+                            delay(300)
+                            libraryViewModel.refresh()
+                        }
+                    }
+                }
+            }
+
             LaunchedEffect(hasMediaPermission, settings.rootEnabled, settings.customRootFolders) {
                 if (hasMediaPermission) {
                     libraryViewModel.refresh()
@@ -616,6 +675,8 @@ class MainActivity : FragmentActivity() {
                             nowPlayingTitle = nowPlayingTitle,
                             nowPlayingIsPlaying = isNowPlaying,
                             nowPlayingHasNext = nowPlayingHasNext,
+                            clipboard = fileClipboard,
+                            transferProgress = transferProgress,
                             onRequestPermission = {
                                 permissionLauncher.launch(requiredPermissions())
                             },
@@ -655,6 +716,28 @@ class MainActivity : FragmentActivity() {
                             onDeleteFolder = { folder -> deleteItems(folder.items, folder.folderPath) },
                             onShareItems = { items -> shareItems(items, "${items.size} ملف") },
                             onDeleteItems = { items -> deleteItems(items, null) },
+                            onCopyItems = { items ->
+                                if (items.isNotEmpty()) {
+                                    fileClipboard = FileClipboard(TransferMode.COPY, items = items)
+                                    Toast.makeText(this@MainActivity, "تم النسخ — افتح المجلد الوجهة واضغط لصق", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onCutItems = { items ->
+                                if (items.isNotEmpty()) {
+                                    fileClipboard = FileClipboard(TransferMode.CUT, items = items)
+                                    Toast.makeText(this@MainActivity, "تم القص — افتح المجلد الوجهة واضغط لصق", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onCopyFolder = { folder ->
+                                fileClipboard = FileClipboard(TransferMode.COPY, folder = folder)
+                                Toast.makeText(this@MainActivity, "تم نسخ المجلد — اختر وجهة اللصق", Toast.LENGTH_SHORT).show()
+                            },
+                            onCutFolder = { folder ->
+                                fileClipboard = FileClipboard(TransferMode.CUT, folder = folder)
+                                Toast.makeText(this@MainActivity, "تم قص المجلد — اختر وجهة اللصق", Toast.LENGTH_SHORT).show()
+                            },
+                            onPasteTo = executePasteTo,
+                            onClearClipboard = { fileClipboard = null },
                             onMarkItemsWatched = libraryViewModel::markItemsWatched,
                             onResetItemsProgress = libraryViewModel::resetItemsProgress,
                             onSetSeriesSkipIntro = libraryViewModel::setSeriesSkipIntro,
